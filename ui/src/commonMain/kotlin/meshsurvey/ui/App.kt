@@ -56,7 +56,8 @@ import meshsurvey.core.model.FixSource
 import meshsurvey.core.model.Source
 import meshsurvey.core.radio.RadioState
 
-enum class Tab(val label: String) { SETUP("Setup"), MAP("Map"), MONITOR("Monitor"), HISTORY("History"), TEST("Test"), DUAL("Dual"), LAB("Lab") }
+/** Ultra Lite tabs: the Test and Lab tabs of MeshSurvey are left out. */
+enum class Tab(val label: String) { SETUP("Setup"), MAP("Map"), MONITOR("Monitor"), HISTORY("History"), DUAL("Dual") }
 
 /** UI-wide state that outlives tab switches. */
 class UiModel(val station: Station, val platform: PlatformServices, scope: CoroutineScope) {
@@ -283,8 +284,6 @@ fun MeshSurveyApp(station: Station, platform: PlatformServices, runTickLoop: Boo
                         Tab.MAP -> MapScreen(model)
                         Tab.MONITOR -> MonitorScreen(model)
                         Tab.HISTORY -> HistoryScreen(model)
-                        Tab.TEST -> TestScreen(model)
-                        Tab.LAB -> LabScreen(model)
                         Tab.DUAL -> DualScreen(model)
                     }
                 }
@@ -484,25 +483,9 @@ private fun TabIcon(t: Tab) {
             }
             Tab.MONITOR -> listOf(0.35f, 0.6f, 0.45f, 0.8f).forEachIndexed { i, v -> val x = 0.17f + i * 0.22f; line(x, 0.9f, x, 0.9f - v) }
             Tab.HISTORY -> { drawCircle(c, w * 0.4f, center, style = stroke); line(0.5f, 0.5f, 0.5f, 0.24f); line(0.5f, 0.5f, 0.7f, 0.6f) }
-            Tab.LAB -> { // flask
-                val p = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(0.38f * w, 0.1f * h); lineTo(0.38f * w, 0.42f * h); lineTo(0.14f * w, 0.88f * h); lineTo(0.86f * w, 0.88f * h)
-                    lineTo(0.62f * w, 0.42f * h); lineTo(0.62f * w, 0.1f * h)
-                }
-                drawPath(p, c, style = stroke); line(0.3f, 0.1f, 0.7f, 0.1f); line(0.25f, 0.66f, 0.75f, 0.66f)
-            }
             Tab.DUAL -> { // two masts
                 for (x in listOf(0.28f, 0.72f)) { line(x, 0.9f, x, 0.25f); drawCircle(c, w * 0.07f, androidx.compose.ui.geometry.Offset(x * w, 0.2f * h)) }
                 line(0.12f, 0.9f, 0.88f, 0.9f)
-            }
-            Tab.TEST -> {
-                drawCircle(c, w * 0.08f, center)
-                for (r in listOf(0.24f, 0.4f)) {
-                    drawArc(c, -40f, 80f, false, androidx.compose.ui.geometry.Offset(w * (0.5f - r), h * (0.5f - r)),
-                        androidx.compose.ui.geometry.Size(w * 2 * r, h * 2 * r), style = stroke)
-                    drawArc(c, 140f, 80f, false, androidx.compose.ui.geometry.Offset(w * (0.5f - r), h * (0.5f - r)),
-                        androidx.compose.ui.geometry.Size(w * 2 * r, h * 2 * r), style = stroke)
-                }
             }
         }
     }

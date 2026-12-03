@@ -45,12 +45,12 @@ class DesktopPlatform(private val home: File, private val engine: SurveyEngine) 
         val list = ArrayList<ConnectionOption>()
         SerialPort.getCommPorts().forEach { p ->
             list += ConnectionOption("serial:${p.systemPortName}", LinkKind.SERIAL, "${p.systemPortName} — ${p.descriptivePortName}",
-                note = "Meshtastic or MeshCore (USB companion firmware); detected automatically when connecting.")
+                note = "Meshtastic radio over USB.")
         }
         if (list.isEmpty()) list += ConnectionOption("serial:none", LinkKind.SERIAL, "No serial ports found", available = false,
             note = "Plug the radio in with a data-capable USB cable; on Linux add yourself to the 'dialout' group.")
         list += ConnectionOption("tcp", LinkKind.TCP, "Network node (enter host above)", needsHost = true,
-            note = "Meshtastic nodes with Wi-Fi/Ethernet use TCP port 4403. For a MeshCore Wi-Fi companion radio, enter host:port (detected automatically).")
+            note = "Meshtastic nodes with Wi-Fi/Ethernet use TCP port 4403.")
         list += bluetoothOptions()
         list += ConnectionOption("sim", LinkKind.SIMULATED, "Simulated radio (development only, data marked SIMULATED)")
         list
@@ -88,20 +88,35 @@ class DesktopPlatform(private val home: File, private val engine: SurveyEngine) 
         return when (val r = BleHelperScan.scan(cmd, seconds = 5)) {
             is BleScanResult.Unavailable -> listOf(ConnectionOption("ble", LinkKind.BLE, "Bluetooth LE", available = false, note = r.reason))
             is BleScanResult.Found ->
-                if (r.devices.isEmpty()) listOf(ConnectionOption("ble", LinkKind.BLE, "No Meshtastic or MeshCore radios found", available = false,
+                if (r.devices.isEmpty()) listOf(ConnectionOption("ble", LinkKind.BLE, "No Meshtastic radios found", available = false,
                     note = "Make sure the radio is on, nearby, and not connected to another phone or app (a radio accepts one Bluetooth connection at a time)."))
                 else r.devices.map { d ->
                     val extra = listOfNotNull(d.rssi?.let { "$it dBm" }, if (d.paired) "paired" else null).joinToString(", ")
                     val proto = d.protocol?.label ?: "protocol found on connect"
-                    ConnectionOption("ble:${d.address}", LinkKind.BLE, "${d.name} (${d.address}, $proto${if (extra.isEmpty()) "" else ", $extra"})",
-                        needsPin = true, note = if (d.protocol == meshsurvey.core.radio.MeshProtocol.MESHCORE)
-                            "MeshCore companion radio: listen-only. PIN is shown on its screen, or 123456 by default. Not yet verified with a real radio."
-                        else "Windows Bluetooth (verified with a T-Beam Supreme).")
+                    // Ultra Lite is Meshtastic only: MeshCore radios are listed so the user knows they were seen, but cannot be chosen.
+                    if (d.protocol == meshsurvey.core.radio.MeshProtocol.MESHCORE)
+                        ConnectionOption("ble:${d.address}", LinkKind.BLE, "${d.name} (${d.address}, MeshCore)", available = false,
+                            note = "MeshCore radio: not supported in MeshSurvey Ultra Lite (Meshtastic only). Use MeshSurvey for MeshCore.")
+                    else ConnectionOption("ble:${d.address}", LinkKind.BLE, "${d.name} (${d.address}, $proto${if (extra.isEmpty()) "" else ", $extra"})",
+                        needsPin = true, note = "Windows Bluetooth (verified with a T-Beam Supreme).")
                 }
         }
     }
 
     override fun openBatterySettings(): Boolean = false
+
+    override fun dataFolderChoice(): meshsurvey.ui.DataFolderInfo? {
+        val own = ultraLiteHome ?: return null
+        val next = meshsurvey.core.store.DataFolders.resolve(own, File(System.getProperty("user.home"))).shared
+        return meshsurvey.ui.DataFolderInfo(home.absolutePath, sharedDataFolder, next)
+    }
+
+    override fun chooseMeshSurveyFolder(use: Boolean): String {
+        val own = ultraLiteHome ?: return "Not available"
+        return runCatching { meshsurvey.core.store.DataFolders.setShared(own, use) }.fold(
+            { if (use) "MeshSurvey's folder will be used from the next start (if its database format matches)." else "Ultra Lite's own folder will be used from the next start." },
+            { "Could not save the choice: ${it.message}" })
+    }
 
     /** Keeps Windows from sleeping while any radio is connected (through the helper); normal power settings otherwise. */
     private var awake: BleHelperProcess? = null

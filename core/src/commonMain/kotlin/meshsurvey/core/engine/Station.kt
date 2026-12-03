@@ -45,6 +45,8 @@ class Station(
     val edition: Edition = Edition.LITE,
     val appVersion: String = "0.1.0",
     val configBackups: ConfigBackupStore = MemoryBackupStore(),
+    /** False in MeshSurvey Ultra Lite: Meshtastic only. */
+    val meshCore: Boolean = true,
     /**
      * Opens the separate database used by simulated radios. Simulated data never enters [store], so it cannot be
      * exported or shared as real measurements. Null = an in-memory-only simulation is not available on this platform.
@@ -52,7 +54,7 @@ class Station(
     private val simStoreFactory: (() -> SqlStore)? = null,
 ) {
     val shared = SharedState(store)
-    val primary = SurveyEngine(store, clock, edition, appVersion, configBackups = configBackups, primary = true, shared = shared)
+    val primary = SurveyEngine(store, clock, edition, appVersion, meshCore = meshCore, configBackups = configBackups, primary = true, shared = shared)
     private val _receivers = MutableStateFlow(listOf(primary))
 
     /** A radio's position broadcast heard by another connected radio carries its DOP and satellites: pass them on. */
@@ -64,7 +66,7 @@ class Station(
 
     /** A new, unconnected engine for one more radio. */
     fun addReceiver(): SurveyEngine {
-        val e = wire(SurveyEngine(store, clock, edition, appVersion, configBackups = configBackups, primary = false, shared = shared))
+        val e = wire(SurveyEngine(store, clock, edition, appVersion, meshCore = meshCore, configBackups = configBackups, primary = false, shared = shared))
         _receivers.value = _receivers.value + e
         return e
     }
@@ -75,7 +77,7 @@ class Station(
     fun addSimulatedReceiver(): SurveyEngine {
         val f = simStoreFactory ?: throw IllegalStateException("Simulation is not available in this build")
         val sStore = simStore ?: f().also { simStore = it }
-        val e = SurveyEngine(sStore, clock, edition, appVersion, primary = false, shared = SharedState(sStore))
+        val e = SurveyEngine(sStore, clock, edition, appVersion, meshCore = meshCore, primary = false, shared = SharedState(sStore))
         _receivers.value = _receivers.value + e
         return e
     }

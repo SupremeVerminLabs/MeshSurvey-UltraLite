@@ -55,7 +55,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import meshsurvey.core.analysis.CheckState
-import meshsurvey.core.analysis.DualLeader
 import meshsurvey.core.analysis.DualPairing
 import meshsurvey.core.analysis.DualQuality
 import meshsurvey.core.analysis.DualScore
@@ -211,7 +210,7 @@ private fun DualPairSection(model: UiModel, protocol: String, members: List<Surv
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FilterChip(together, { run.together.value = !together }, { Text("Radios are side by side (within about 10 m)") })
         }
-        if (!together) Text("Needed before a leader is named: the app logs one position for both radios, so it cannot tell how far apart they are. " +
+        if (!together) Text("The app logs one position for both radios, so it cannot tell how far apart they are. " +
             "Counts and signal readings are shown either way.", fontSize = 11.sp, color = Pal.muted)
 
         var view by remember(run) { mutableStateOf<DualView?>(null) }
@@ -245,8 +244,8 @@ private fun DualPairSection(model: UiModel, protocol: String, members: List<Surv
         val mins = (run.endMs() - run.startMs) / 60_000
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(v.score.verdict, fontWeight = FontWeight.Bold,
-                    color = when (v.score.leader) { DualLeader.A -> DualColors.a; DualLeader.B -> DualColors.b; else -> Pal.muted })
+                // Ultra Lite shows counts only: live packet counts are correlated, so no winner is named (MeshSurvey audit IND-03).
+                Text("Live counts (descriptive; Ultra Lite names no winner)", fontWeight = FontWeight.Bold, color = Pal.muted)
                 Text("Run: $mins min · ${v.score.both} heard by both · ${v.score.aOnly} only A · ${v.score.bOnly} only B", fontSize = 12.sp)
                 if (v.score.excludedUnknownSettings > 0) Text("${v.score.excludedUnknownSettings} packet(s) left out: preset or frequency is not known for one radio, " +
                     "so it cannot be shown that both could hear them.", fontSize = 12.sp, color = Pal.warn)
@@ -430,7 +429,7 @@ fun renderRunPng(m: TextMeasurer, s: DualScore, startMs: Long, endMs: Long, name
         // score headline
         text("A  ${signed(s.scoreA)}", 60f, 160f, 40, DualColors.a, bold = true)
         text("B  ${signed(s.scoreB)}", 380f, 160f, 40, DualColors.b, bold = true)
-        text(s.verdict, 700f, 172f, 26, fg)
+        text("Counts only, no verdict", 700f, 172f, 26, muted)
         // score panel
         val top = Rect(60f, 250f, w - 60f, 600f)
         text("Running score (+1 heard alone, −1 missed)", top.left, top.top - 38f, 24, muted)

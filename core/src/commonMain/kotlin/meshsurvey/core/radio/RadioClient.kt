@@ -89,7 +89,11 @@ interface RadioListener {
  * Not thread-safe: all calls (including link callbacks) must be marshalled to
  * one thread by the platform. [tick] must be called about once per second.
  */
-class RadioClient(private val clock: Clock, private val random: Random = Random.Default) : RadioLink.Listener {
+/**
+ * [meshCore] false (MeshSurvey Ultra Lite): Meshtastic only. No MeshCore probe is sent, links are treated as Meshtastic at
+ * once, and a link already identified as MeshCore (a Bluetooth scan result) is refused with a clear message.
+ */
+class RadioClient(private val clock: Clock, private val random: Random = Random.Default, private val meshCore: Boolean = true) : RadioLink.Listener {
 
     var state: RadioState = RadioState.DISCONNECTED; private set
     var info: RadioInfo = RadioInfo(); private set
@@ -327,8 +331,12 @@ class RadioClient(private val clock: Clock, private val random: Random = Random.
                 lastHeartbeatMs = clock.monotonicMs()
                 when (link?.detectedProtocol) {
                     MeshProtocol.MESHTASTIC -> requestConfig("connected; requesting configuration")
-                    MeshProtocol.MESHCORE -> startMeshCore(null)
-                    null -> startProbe()
+                    MeshProtocol.MESHCORE -> if (meshCore) startMeshCore(null)
+                        else setState(RadioState.FAILED, "This is a MeshCore radio. MeshSurvey Ultra Lite supports Meshtastic only; use MeshSurvey for MeshCore.")
+                    null -> if (meshCore) startProbe() else {
+                        link?.setProtocol(MeshProtocol.MESHTASTIC)
+                        requestConfig("connected; requesting configuration")
+                    }
                 }
             }
             LinkState.DISCONNECTED -> setState(RadioState.DISCONNECTED, detail)

@@ -43,7 +43,7 @@ class MeshSurveyApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        station = Station(SqlStore(AndroidSqlDriver(this)), JvmClock(), Edition.LITE, BuildConfig.VERSION_NAME,
+        station = Station(SqlStore(AndroidSqlDriver(this)), JvmClock(), Edition.LITE, BuildConfig.VERSION_NAME, meshCore = false,
             configBackups = FileBackupStore(java.io.File(filesDir, "preset-backups")),
             simStoreFactory = { SqlStore(AndroidSqlDriver(this, "simulation.db")) })
         platform = AndroidPlatform(this, engine)

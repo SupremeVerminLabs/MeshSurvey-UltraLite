@@ -771,45 +771,19 @@ private fun MapStatusPill(model: UiModel) {
  */
 @Composable
 fun MapModeBar(model: UiModel, modifier: Modifier = Modifier) {
+    // Ultra Lite: listening only for now. The A/B ping modes (Send ping, Hybrid) were removed with the Test and Lab tabs;
+    // traceroute wardriving will come back here once the transmit-safety pass is done (docs/CHECKPOINT.md).
     val receivers by model.station.receivers.collectAsState()
-    val abStates = receivers.map { it.abState.collectAsState().value }
-    val refStates = receivers.map { it.referenceState.collectAsState().value }
-    val sending = abStates.any { it.autoRunning || it.restartPin != null } || refStates.any { it.ackDms }
-    val expTx by model.station.shared.experimentalTx.collectAsState()
-    val rxOnly by model.station.shared.rxOnly.collectAsState()
-    val ab by model.engine.abState.collectAsState()
-    val hybridOn = ab.autoRunning && ab.adaptive == meshsurvey.core.abtest.AdaptiveKind.MOBILE
-    var msg by remember { mutableStateOf<String?>(null) }
-    Column(modifier) {
-        Row(Modifier.background(Pal.overlay, RoundedCornerShape(10.dp)).padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(!sending, { stopAll(model); msg = if (sending) "Stopped: listening only" else null }, { Text("Passive") })
-            FilterChip(false, {
-                msg = if (rxOnly) "RX-only is on: tap the RX-only chip to allow sending"
-                    else if (ab.peer == null || !ab.peerConfirmed) { model.tabRequest = Tab.TEST; "Choose a target device in the Test tab first" }
-                    else model.engine.ab.sendSingle() ?: "Ping sent"
-            }, { Text("Send ping") }, enabled = !rxOnly)
-            FilterChip(hybridOn, {
-                msg = when {
-                    hybridOn -> { model.engine.ab.stop(); "Hybrid stopped: listening only" }
-                    rxOnly -> "RX-only is on: tap the RX-only chip to allow sending"
-                    !expTx -> { model.tabRequest = Tab.LAB; "Hybrid is experimental: turn on experimental transmit features (Lab tab)" }
-                    ab.peer == null || !ab.peerConfirmed -> { model.tabRequest = Tab.TEST; "Choose a target device in the Test tab first" }
-                    ab.autoRunning -> "Another automated session is running: STOP it first"
-                    // Windows: no stationary ramp-up (steady ≥ 30 s when not moving); phones keep the back-off
-                    else -> model.engine.startHybrid(stationaryBackoff = model.platform.platformName.contains("Android", ignoreCase = true))
-                        ?: "Hybrid on: a ping on each new square (ends in 2 h)"
-                }
-            }, { Text(if (hybridOn) "Hybrid ●" else "Hybrid") }, enabled = !rxOnly)
-            if (sending) androidx.compose.material3.Button(onClick = { stopAll(model); msg = "Stopped: listening only" },
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = ChipColors.alarm, contentColor = Color.White),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
-                Text("STOP", fontWeight = FontWeight.Bold)
-            }
+    val sending = receivers.map { val a = it.abState.collectAsState().value
+        a.autoRunning || a.restartPin != null || it.referenceState.collectAsState().value.ackDms }.any { it }
+    Row(modifier.background(Pal.overlay, RoundedCornerShape(10.dp)).padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        FilterChip(true, {}, { Text("Passive · listening only") })
+        if (sending) androidx.compose.material3.Button(onClick = { stopAll(model) },
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = ChipColors.alarm, contentColor = Color.White),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
+            Text("STOP", fontWeight = FontWeight.Bold)
         }
-        if (hybridOn) Text("Hybrid: next ping in ${ab.nextSendInS?.let { meshsurvey.core.abtest.AdaptivePings.label(it) } ?: "?"} · ${ab.adaptiveNote ?: ""} · ${ab.testedSquares} squares",
-            fontSize = 11.sp, color = Pal.onOverlay, modifier = Modifier.padding(top = 2.dp).background(Pal.overlay, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
-        msg?.let { Text(it, fontSize = 11.sp, color = Pal.onOverlay, modifier = Modifier.padding(top = 2.dp).background(Pal.overlay, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) }
     }
 }
 

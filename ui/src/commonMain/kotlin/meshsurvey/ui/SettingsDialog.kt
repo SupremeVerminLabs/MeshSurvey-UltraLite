@@ -210,6 +210,18 @@ fun SettingsDialog(model: UiModel, onClose: () -> Unit) {
                     CommunitySettings(model)
                 }
                 Fold("Data", "export, import, sessions, delete", open, { open = it }) {
+                    platform.dataFolderChoice()?.let { df ->
+                        var next by remember { mutableStateOf(df.sharedNextStart) }
+                        var note by remember { mutableStateOf<String?>(null) }
+                        Text("Data folder in use: ${df.inUse}" + if (df.sharedNow) " (MeshSurvey's folder, shared)" else "", fontSize = 12.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(next, { next = it; note = platform.chooseMeshSurveyFolder(it) })
+                            Text("  Use MeshSurvey's data folder (from the next start). MeshSurvey is the primary app: Ultra Lite uses its " +
+                                "database only at exactly the same format and never upgrades it. Only one of the two apps can have the folder open.",
+                                fontSize = 12.sp)
+                        }
+                        note?.let { Text(it, fontSize = 11.sp, color = Pal.muted) }
+                    }
                 // Exports and the import read or write the whole log: built off the UI thread, errors reported (review GUI-08/FN-10)
                 fun export(name: String, mime: String, build: () -> String) {
                     msg = "Preparing $name…"

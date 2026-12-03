@@ -1,82 +1,62 @@
-# MeshSurvey Lite — LoRa mesh coverage validation and hardware comparison
+# MeshSurvey Ultra Lite — Meshtastic wardriving and coverage maps
 
-**Wardriving software, but aimed at answering questions:** *Does my coverage match the prediction? Is this antenna better
-than that one? Which preset is busy here? Did that repeater move the needle?* MeshSurvey logs what your radios hear,
-maps it, and puts it side by side with propagation predictions, other radios, other antennas and other days.
+A slimmed-down sibling of [MeshSurvey](https://github.com/SupremeVerminLabs/MeshSurvey-MT) for **wardriving and maps**:
+log what your Meshtastic radio hears while you move, see it on a map with offline tiles and coverage squares, compare it with
+imported propagation predictions, and share it with the community map. The A/B testing, Lab tools and MeshCore support of
+MeshSurvey are left out.
 
-For **stock Meshtastic radios** (MeshCore listen-only support is in progress). Windows and Android. Open source (MIT).
+For **stock Meshtastic radios**, on Windows and Android. Open source (MIT). An AI-assisted hobby prototype with early hardware
+evidence; no calibrated accuracy is claimed.
 
-> "Meshtastic" is a trademark of Meshtastic LLC and "MeshCore" belongs to its authors; this project is not affiliated with
-> either.
+> "Meshtastic" is a trademark of Meshtastic LLC; this project is not affiliated with it.
 
-## Why another mapping app?
-Other apps map mesh coverage too. MeshSurvey is built around **validation and hardware testing**, with wardriving as one way
-to collect evidence rather than the only point:
-
-* **Compare, don't just collect** — several radios logging at once (each its own session, preset and equipment profile),
-  measured coverage vs. a **Meshtastic Site Planner** prediction, per-node "heard from" maps, equipment comparison and RF
-  health checks with explicit sample counts. Comparing *software* (firmware versions, MeshCore vs Meshtastic side by side) is
-  the next step.
-* **No admin rights, no accounts, no server needed** — the Windows installer is per-user (no administrator approval needed); the
-  Android app installs as an APK. Nothing to sign up for.
-* **Completely offline if you want** — all data stays in a local database; maps work from cached or MBTiles tiles; place
-  names come from a bundled offline gazetteer. Uploading to the community is optional and happens only when you approve a
-  session after a preview. A fresh install shows the community coverage layer (view only; viewing contacts the community
-  server). **Offline mode** (Settings → Map tiles) or Community → **Off** keeps the app fully local.
-* **Passive first** — listening never transmits. Tests are explicit, finite and rate-limited, with an RX-only switch that
-  blocks every transmission the app could cause.
-* **Honest data** — measured values are never interpolated or invented; unknowns stay unknown; simulated data lives in a
-  separate database and can never be shared; questionable values are kept and flagged, not silently dropped.
+## How it relates to MeshSurvey
+* **MeshSurvey is the primary app.** Ultra Lite was copied from MeshSurvey-MT at
+  [`846db46`](https://github.com/SupremeVerminLabs/MeshSurvey-MT/commit/846db46) and keeps the **same database format**, so
+  sessions move between the two apps (export/import).
+* Both apps upload to and read from the **same community server**, so community coverage squares are shared.
+* Both install side by side (different Android package `meshsurvey.ultralite`, different Windows installer and folder).
+* On Windows, Ultra Lite uses its own data folder (`~/.meshsurvey-ultralite`) unless you choose **Settings → Data → Use
+  MeshSurvey's data folder**. It then uses MeshSurvey's database only at exactly the same format and **never upgrades it**;
+  only one of the two apps can have the folder open at a time. (Android apps cannot share their storage: use export/import.)
+* Fixes to the shared radio, Bluetooth and database code are made in MeshSurvey first and ported here.
 
 ## What it does
-| Area | Features |
+| | |
 |---|---|
-| **Logging** | Every reception with time, position (GPS accuracy and age), RSSI/SNR, hops, relay, preset, frequency, protocol. USB serial, Bluetooth (Windows helper and Android), TCP. Several radios at once. Message contents are never stored. |
-| **Position** | Phone GPS, USB NMEA GPS, Windows location, the radio's own GPS (stationary), or a fixed position. |
-| **Map** | SNR/RSSI tiles (37 m to 2 km), points, tracks, known nodes, per-node "heard from" layers, filters by protocol, preset, time, signal, receiver. |
-| **Validation** | Import a Site Planner GeoJSON prediction; per cell: agrees / stronger / weaker / heard where nothing was predicted / passed through without hearing it, with denominators. |
-| **Hardware testing** | Consent-based A/B link tests between radios you control (participation codes, ACK vs direct-only), temporary test presets with byte-exact restore, equipment profiles, two-radio comparison, RF health rules. |
-| **Adaptive pings** | Test pings that follow you: one on entering each untested ≈37 m square, backing off (30 s → 2 h) when you stop; a beacon mode for a fixed node (≥ 60 s, ≤ 1 h, restartable by DM); optional 5-character DM answers for senders without MeshSurvey. Airtime-capped. See [ADAPTIVE_PINGS.md](docs/ADAPTIVE_PINGS.md). |
-| **History** | Every survey day named by date and place (offline), opens the map for just that day. |
-| **Community (optional)** | Per-session, explicitly approved (manual-only), pseudonymous contributions of ≈37 m squares to the project's community server (Cloudflare Worker + D1) or a compatible server you run; privacy zones, rechecked before a resumed upload; receipts and withdrawal; a community coverage layer you can view without contributing. See [COMMUNITY.md](docs/COMMUNITY.md). |
-| **Export** | CSV, GeoJSON, JSON bundle (import on another device without duplicates). |
+| **Wardriving (passive)** | Logs every reception with time, GPS (phone, radio or NMEA), signal and hops. USB, Bluetooth and TCP radios; background logging on Android. |
+| **Map** | Offline tile cache and MBTiles packs, ≈37 m coverage squares, filters, heard-node layer, offline mode. |
+| **Prediction overlays** | Import GeoJSON from Meshtastic Site Planner and check measurements against it. |
+| **Dual (passive)** | Two radios side by side: live counts of what each heard, per pair, with Stop. Counts only, no winner is named. |
+| **Community** | Manual, previewed uploads of pseudonymous squares with privacy zones and withdrawal; the shared community coverage layer. |
+| **History and export** | Day-by-day sessions, tracks and coverage; CSV/GeoJSON/KML export. |
 
-## Status
-**An AI-assisted hobby prototype with early hardware evidence.** It does not claim calibrated accuracy, validated privacy or
-superiority to other tools. Builds come from GitHub Actions on every push (tests, Android APK, Windows MSI, and rendered
-screenshots of the UI); files from ordinary pushes are named `-dev-untested` until a recorded hardware run in
-[HARDWARE_VALIDATION.md](docs/HARDWARE_VALIDATION.md) covers them.
-Screenshots from real hardware are in [docs/screenshots](docs/screenshots/README.md).
-
-* Checked on hardware so far: Windows with a LilyGO T-Echo (USB, radio GPS) and a T-Beam Supreme (USB and Bluetooth), two
-  radios at once. Android and many newer features are **not yet hardware-validated**; see
-  [HARDWARE_VALIDATION.md](docs/HARDWARE_VALIDATION.md) and the open items in [UNVERIFIED.md](docs/UNVERIFIED.md).
-* The Windows build is not code-signed yet, so SmartScreen may warn on first run (More info → Run anyway). Tagged releases
-  include `SHA256SUMS.txt` to check the downloads.
-* Your survey database stays on your device and is **not encrypted** (it holds your tracks). Android backups are turned off for
-  it; protect the device, and delete sessions you don't want kept (Settings → Data).
-* Current state, decisions and pending work: [PROJECT_STATUS.md](PROJECT_STATUS.md). Changes: [CHANGELOG](docs/CHANGELOG.md).
+**Planned next:** traceroute wardriving: pick target nodes from the list your radio has heard, send traceroutes as you move,
+and tag each attempt **full return** (reply with the route both ways), **repeat only** (no reply, but your packet was heard
+rebroadcast) or **nothing heard**, on its own map layer. It comes after a transmit-safety pass. See [CHECKPOINT](docs/CHECKPOINT.md).
 
 ## Get it
-Download the latest **Windows MSI** or **Android APK** from the newest green run under
-[Actions](../../actions) (Artifacts) — see [GET_THE_APP.md](docs/GET_THE_APP.md). No build tools needed.
+Download the latest **Windows MSI** or **Android APK** from the newest green run under [Actions](../../actions)
+(Artifacts: `MeshSurvey-UltraLite-…`). Files from ordinary pushes are named `-dev-untested`.
 
 Build yourself:
 ```bash
 ./gradlew :desktopApp:run            # desktop
 ./gradlew :androidApp:assembleDebug  # Android APK
-tools/verify-core.sh                 # core tests without an Android SDK
-node tools/community/test.js         # community sheet script tests
+./gradlew :core:desktopTest          # core tests
 ```
-First use: **Setup** tab → connect a radio → choose a position source → *Just listen*. Try the **Simulated radio** without
-hardware. Guide: [USER_GUIDE.md](docs/USER_GUIDE.md).
+First use: **Setup** tab → connect a radio → choose a position source → *Just listen*.
+
+Most documents under `docs/` are inherited from MeshSurvey; their parts about A/B tests, the Lab tab and MeshCore do not apply here.
 
 ## Network etiquette (enforced in code)
+Ultra Lite currently **only listens**: the A/B test sessions, map pings and Lab tools of MeshSurvey are not reachable in this
+app. The rules below are inherited from MeshSurvey's radio layer and stay in force for the traceroute feature planned next.
 Passive by default. No public-channel messages, discovery pings, traceroutes, node-info requests, role changes, MQTT or
 routing changes. The radio layer refuses broadcasts and anything but test payloads to a target you confirmed (plus, only if you turn
 it on, ≤ 5-character answers to direct messages during a reference session, and remote-admin status reads and reboots of your
 own nodes); RX-only mode blocks all of it. Automated tests
-are finite, capped at 3 % airtime in any 10 minutes, and pause when the channel is over 25 % busy. MeshCore radios only ever receive local requests that do not transmit. The only configuration change is a
+are finite, capped at 3 % airtime in any 10 minutes, and pause when the channel is over 25 % busy. The only configuration change is a
 user-approved temporary test preset, which is restored byte-for-byte.
 
 ## Documentation
@@ -90,7 +70,7 @@ user-approved temporary test preset, which is restored byte-for-byte.
 | [Limitations](docs/LIMITATIONS.md) | Known limits |
 
 ## Credits
-Map tiles © OpenStreetMap contributors. Offline place names: GeoNames (CC BY 4.0). Prediction import: Meshtastic Site Planner
+Derived from MeshSurvey-MT (MIT, MeshSurvey contributors). Map tiles © OpenStreetMap contributors. Offline place names: GeoNames (CC BY 4.0). Prediction import: Meshtastic Site Planner
 GeoJSON. Inspired by MeshMapper for MeshCore.
 
 ## License

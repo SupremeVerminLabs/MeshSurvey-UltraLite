@@ -55,6 +55,8 @@ class SurveyEngine(
     val clock: Clock,
     val edition: Edition = Edition.LITE,
     val appVersion: String = "0.1.0",
+    /** False in MeshSurvey Ultra Lite: Meshtastic only (see [RadioClient]). */
+    val meshCore: Boolean = true,
     loggerConfig: LoggerConfig = LoggerConfig(),
     /** Durable second copy of temporary preset changes (platforms pass a file-based store). */
     val configBackups: ConfigBackupStore = MemoryBackupStore(),
@@ -70,7 +72,7 @@ class SurveyEngine(
     val deviceId: String = store.getMeta("device_id") ?: newId(bytes = 6).also { store.setMeta("device_id", it) }
     val recoveredOnStart: Int = if (primary) store.recoverInterrupted(clock.wallMs()) else 0
 
-    val radio = RadioClient(clock)
+    val radio = RadioClient(clock, meshCore = meshCore)
     /** The connected radio's own position as a receiver position source (stationary receivers). */
     val radioGps = RadioGpsSource(clock).also { g -> g.onQuality = { q -> radio.info.myNodeNum?.let { n -> store.setMeta("gps_quality:$n", q) } } }
     /** Set by [Station]: a position packet heard from another node (used to pass DOP to the radio it came from). */

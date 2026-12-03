@@ -82,6 +82,13 @@ interface PlatformServices {
     fun retryBackground() {}
     /** Opens this app's page in the OS settings (permissions); false if not applicable. */
     fun openAppSettings(): Boolean = false
+    /**
+     * Desktop (Ultra Lite): the data folder in use and whether MeshSurvey's folder is chosen for the next start. Null where
+     * the choice does not exist (Android apps cannot share their private storage; move sessions by export and import).
+     */
+    fun dataFolderChoice(): DataFolderInfo? = null
+    /** Remembers the choice for the next start; returns a message for the user. */
+    fun chooseMeshSurveyFolder(use: Boolean): String = "Not available on this platform"
     /** Opens the OS setting that exempts the app from battery optimisation; false if not applicable. */
     fun openBatterySettings(): Boolean = false
     /** HTTP POST of a JSON body (community sharing). Blocking: call off the UI thread. Returns the response text or throws. */
@@ -99,6 +106,8 @@ interface PlatformServices {
     /** Default GPS source to start automatically (phone GPS on Android), or null. */
     fun defaultGps(): GpsOption? = null
 }
+
+data class DataFolderInfo(val inUse: String, val sharedNow: Boolean, val sharedNextStart: Boolean)
 
 private val NOT_NEEDED = kotlinx.coroutines.flow.MutableStateFlow<BackgroundStatus>(BackgroundStatus.NotNeeded)
 
