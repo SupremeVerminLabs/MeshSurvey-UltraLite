@@ -21,7 +21,8 @@ that repository's `docs/CHECKPOINT.md`.
 - Same community server as MeshSurvey (unchanged).
 
 **Verification:** core suite offline against real SQLite (Python bridge): 58 classes, 373 tests, 0 failed, before the data
-folder change; `DataFoldersTest` 4/4. CI for the prune commit: see below. Nothing run on hardware yet.
+folder change; `DataFoldersTest` 4/4. CI run 47153667259 (#2) on `07cae35`: core-tests, screens, Android and Windows green
+(installed self-test and the three real launches included). Nothing run on hardware yet.
 
 **Not verified:** a Windows run using MeshSurvey's shared folder (both directions: Ultra Lite refused while MeshSurvey is open,
 and the reverse); Android install beside MeshSurvey.
