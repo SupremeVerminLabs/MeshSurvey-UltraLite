@@ -1,0 +1,186 @@
+name: build
+
+# Every push / pull request: run tests, build the Android APK and the Windows installer, smoke-test the
+# installed Windows app. Pushing a tag like v0.1.0 additionally publishes both files as a GitHub Release.
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+env:
+  # Tag builds use the tag (v0.1.0 -> 0.1.0); other builds use 0.1.<run number>.
+  APP_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('0.1.{0}', github.run_number) }}
+  APP_VERSION_CODE: ${{ github.run_number }}
+  # Files from ordinary pushes are marked as development builds so they can't be mistaken for a tagged, validated release.
+  FILE_SUFFIX: ${{ !startsWith(github.ref, 'refs/tags/v') && '-dev-untested' || '' }}
+
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Community sheet script tests (Node, in-memory stand-in for Google Sheets)
+        run: node tools/community/test.js
+      - name: Core tests (real SQLite via sqlite-jdbc; includes the process-kill durability test)
+        run: bash ./gradlew :core:desktopTest --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: core-test-report, path: core/build/reports/tests/ }
+
+  screens:
+    # Renders the real UI off-screen with simulated data (phone and desktop sizes, dark and light) for review.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Render screens
+        env: { JAVA_TOOL_OPTIONS: -Djava.awt.headless=true }
+        run: bash ./gradlew :desktopApp:run --args="--render-screens $GITHUB_WORKSPACE/screens" --stacktrace
+      - name: Bench runner on a simulated radio (proves the runner only, nothing about hardware)
+        env: { JAVA_TOOL_OPTIONS: -Djava.awt.headless=true }
+        run: |
+          bash ./gradlew :desktopApp:run --args="--bench --sim --allow-tx --allow-config --out $GITHUB_WORKSPACE/bench-sim.md" --stacktrace
+          cat "$GITHUB_WORKSPACE/bench-sim.md"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ui-screens, path: screens/ }
+      - name: Print screens (base64, for review tools that cannot download artifacts)
+        if: always()
+        run: for f in screens/*.png; do echo "SCREEN-BEGIN $(basename $f)"; base64 -w 0 "$f"; echo; echo "SCREEN-END"; done
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Android unit tests and installable APK
+        run: bash ./gradlew :core:testDebugUnitTest :androidApp:assembleRelease --stacktrace
+      - name: Name the APK
+        run: |
+          mkdir -p out
+          cp androidApp/build/outputs/apk/release/*.apk "out/MeshSurvey-Lite-${APP_VERSION#v}${FILE_SUFFIX}.apk"
+      - uses: actions/upload-artifact@v4
+        with: { name: MeshSurvey-Android-APK, path: out/*.apk }
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build Windows Bluetooth helper (C++/WinRT, static runtime)
+        shell: pwsh
+        run: ./desktopApp/native/windows-ble/build.ps1
+      - name: Build Windows installer (bundles its own Java runtime)
+        shell: bash
+        run: bash ./gradlew :desktopApp:packageMsi --stacktrace
+      - name: Collect the installer
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem desktopApp/build/compose/binaries/main/msi/*.msi | Select-Object -First 1
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item $msi.FullName "out/MeshSurvey-Lite-$($env:APP_VERSION.TrimStart('v'))$($env:FILE_SUFFIX).msi"
+      # Uploaded before the smoke test, so the installer can be downloaded even if the test fails.
+      - uses: actions/upload-artifact@v4
+        with: { name: MeshSurvey-Windows-Installer, path: out/*.msi }
+      - name: Install silently, run the installed app's self-test without any system Java, uninstall
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $msi = Get-ChildItem out/*.msi | Select-Object -First 1
+          Write-Host "Installing $($msi.Name)"
+          $p = Start-Process msiexec.exe -ArgumentList "/i `"$($msi.FullName)`" /qn /l*v install.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 80; throw "MSI install failed: $($p.ExitCode)" }
+          # Per-user install goes to %LOCALAPPDATA%\MeshSurvey; only search likely folders (searching all of Program Files takes ages).
+          $roots = @("$env:LOCALAPPDATA\MeshSurvey", "$env:LOCALAPPDATA\Programs\MeshSurvey", "$env:ProgramFiles\MeshSurvey") | Where-Object { Test-Path $_ }
+          Write-Host "Searching: $roots"
+          $exe = $roots | ForEach-Object { Get-ChildItem -Path $_ -Recurse -Filter MeshSurvey.exe -ErrorAction SilentlyContinue } | Select-Object -First 1
+          if (-not $exe) { Get-Content install.log -Tail 80; throw "MeshSurvey.exe not found after install" }
+          Write-Host "Installed at $($exe.FullName)"
+          # Prove no developer tools are needed: hide the runner's JDK from the app.
+          $env:JAVA_HOME = $null
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'java|jdk|temurin' }) -join ';'
+          Write-Host "Running self-test (max 5 min)"
+          $r = Start-Process $exe.FullName -ArgumentList "--self-test `"$PWD\selftest.json`"" -PassThru
+          if (-not $r.WaitForExit(300000)) {
+            Stop-Process -Id $r.Id -Force -ErrorAction SilentlyContinue
+            if (Test-Path selftest.json) { Get-Content selftest.json }
+            throw "Self-test did not finish within 5 minutes"
+          }
+          if (Test-Path selftest.json) { Get-Content selftest.json } else { Write-Host "No selftest.json written" }
+          if ($r.ExitCode -ne 0) { throw "Installed app self-test failed: $($r.ExitCode)" }
+
+          # Real launches of the installed app (audit IND-01): a second copy on the same data folder must refuse to start
+          # before opening the database, and the folder must be usable again after the first copy is killed.
+          $data = Join-Path $env:USERPROFILE ".meshsurvey"
+          $db = Join-Path $data "meshsurvey.db"; $launchLog = Join-Path $data "launch.log"
+          function Stop-All { Get-Process MeshSurvey, meshsurvey-ble -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
+          function Show-Logs { foreach ($f in @("crash.log", "launch.log")) { $x = Join-Path $data $f; if (Test-Path $x) { Write-Host "--- $f"; Get-Content $x -Tail 60 } } }
+          try {
+            Write-Host "Launch 1 (normal start)"
+            $first = Start-Process $exe.FullName -PassThru
+            $deadline = (Get-Date).AddSeconds(120)
+            while (-not (Test-Path $db) -and -not $first.HasExited -and (Get-Date) -lt $deadline) { Start-Sleep 1 }
+            if ($first.HasExited) { Show-Logs; throw "Launch 1 exited early (code $($first.ExitCode))" }
+            if (-not (Test-Path $db)) { Show-Logs; throw "Launch 1 did not open its database within 120 s" }
+            Start-Sleep 5
+            Write-Host "Launch 2 (same data folder, must be refused)"
+            $second = Start-Process $exe.FullName -PassThru
+            $deadline = (Get-Date).AddSeconds(60)
+            while (-not ((Test-Path $launchLog) -and (Select-String -Path $launchLog -Pattern "launch refused" -Quiet)) -and (Get-Date) -lt $deadline) { Start-Sleep 1 }
+            if (-not ((Test-Path $launchLog) -and (Select-String -Path $launchLog -Pattern "launch refused" -Quiet))) { Show-Logs; throw "Launch 2 was not refused" }
+            if ($first.HasExited) { Show-Logs; throw "Launch 1 stopped when launch 2 started" }
+            # Launch 2 waits on its message box here; close it.
+            if (-not $second.HasExited) { Stop-Process -Id $second.Id -Force }
+            Write-Host "Launch 2 refused; launch 1 still running"
+            Write-Host "Kill launch 1 (process death), then launch 3 must start normally"
+            Stop-Process -Id $first.Id -Force; $first.WaitForExit(30000) | Out-Null
+            $refusals = @(Select-String -Path $launchLog -Pattern "launch refused").Count
+            $third = Start-Process $exe.FullName -PassThru
+            Start-Sleep 30
+            $after = @(Select-String -Path $launchLog -Pattern "launch refused").Count
+            if ($third.HasExited) { Show-Logs; throw "Launch 3 exited (code $($third.ExitCode))" }
+            if ($after -ne $refusals) { Show-Logs; throw "Launch 3 was refused after launch 1 died" }
+            Write-Host "Launch 3 running after launch 1 was killed"
+          } finally { Stop-All; Start-Sleep 2 }
+          $u = Start-Process msiexec.exe -ArgumentList "/x `"$($msi.FullName)`" /qn" -Wait -PassThru
+          if ($u.ExitCode -ne 0) { throw "Uninstall failed: $($u.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows-self-test-report, path: "selftest.json", if-no-files-found: ignore }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [core-tests, android, windows]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: SHA-256 checksums
+        run: cd dist && sha256sum *.apk *.msi > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.apk
+            dist/*.msi
+            dist/selftest.json
+            dist/SHA256SUMS.txt
+          body: |
+            MeshSurvey Lite ${{ github.ref_name }} — Android APK and Windows installer.
+            Hardware compatibility is NOT yet verified; see docs/HARDWARE_VALIDATION.md.
+            The APK is signed with a public test key (fine for sideloading, not for app stores).
+            Check downloads against SHA256SUMS.txt (e.g. `certutil -hashfile <file> SHA256` on Windows).

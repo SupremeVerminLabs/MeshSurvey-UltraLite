@@ -1,0 +1,117 @@
+package meshsurvey.ui
+
+import androidx.compose.ui.graphics.ImageBitmap
+import meshsurvey.core.background.BackgroundStatus
+import meshsurvey.core.model.Fix
+import meshsurvey.core.radio.LinkKind
+import meshsurvey.core.radio.RadioLink
+import meshsurvey.core.sim.SimWorld
+import meshsurvey.core.sim.SimulatedLink
+import meshsurvey.core.sim.SimulatedLocation
+import meshsurvey.core.util.Clock
+
+/** A way to reach a radio, as discovered by the platform. */
+data class ConnectionOption(
+    val id: String,
+    val kind: LinkKind,
+    val label: String,
+    val available: Boolean = true,
+    val note: String? = null,
+    val needsHost: Boolean = false,
+    /** Windows Bluetooth: Windows needs the radio's PIN to pair (Android shows its own pairing dialog). */
+    val needsPin: Boolean = false,
+)
+
+data class GpsOption(val id: String, val label: String, val needsManual: Boolean = false, val note: String? = null)
+
+const val RADIO_GPS_ID = "radio"
+
+/** Available on every platform: the connected radio's own GPS or configured fixed position. */
+val RADIO_GPS_OPTION = GpsOption(RADIO_GPS_ID, "Radio's own GPS (stationary receiver)",
+    note = "Uses the position the radio reports about itself. Radios report it only every few minutes, so this is for a fixed " +
+        "station; while moving use phone GPS, a USB GPS or Windows location. Recorded with source RADIO.")
+
+/** Everything the shared UI needs from Android or desktop. */
+interface PlatformServices {
+    val platformName: String
+    /** May take a few seconds (BLE scan). Must include unavailable options with a [ConnectionOption.note] explaining why. */
+    suspend fun discoverConnections(): List<ConnectionOption>
+    /** Creates (does not start) a link. Throws with a user-readable message on failure. */
+    /** [host] is the TCP host for network options, or the pairing PIN for options with [ConnectionOption.needsPin]. */
+    fun openLink(option: ConnectionOption, host: String?): RadioLink
+    fun gpsOptions(): List<GpsOption>
+    fun startGps(option: GpsOption, manual: Triple<Double, Double, Double?>?, onFix: (Fix) -> Unit, onStatus: (String) -> Unit)
+    fun stopGps()
+    fun saveText(suggestedName: String, mime: String, text: String, done: (String?) -> Unit)
+    /** Binary save (PNG charts). Platforms without a file dialog report "not saved". */
+    fun saveBytes(suggestedName: String, mime: String, bytes: ByteArray, done: (String?) -> Unit) = done(null)
+    fun openText(done: (String?) -> Unit)
+    /**
+     * Lets the UI answer Bluetooth PIN requests during pairing (Windows; Android shows its own system dialog). [prompt]
+     * gets the radio's name and an answer callback (null = cancel) and returns a function that closes the prompt.
+     */
+    fun setPinPrompt(prompt: ((radio: String, answer: (String?) -> Unit) -> (() -> Unit))?) {}
+    /** Android: light icons on the status and navigation bars for a dark app theme, dark icons for a light one. */
+    fun setDarkSystemBars(dark: Boolean) {}
+    /** Lets the user pick a local .mbtiles file; returns a readable local path (Android copies it into app storage). */
+    fun pickMbtiles(done: (String?) -> Unit)
+    /** Opens an MBTiles file read-only (null if it can't be opened). */
+    fun openMbtiles(path: String): meshsurvey.core.map.MbTiles?
+    fun retainMbtiles(path: String?) {}
+    val managesMbtilesCopies: Boolean get() = false
+    fun removeUnusedMbtiles(activePath: String?): Int = 0
+    /**
+     * Fetches (or reads from the tile cache) one map tile. offlineOnly = never touch the network.
+     * URLs of the form "mbtiles:<path>#z/x/y" are served from a local MBTiles file.
+     */
+    suspend fun tileBytes(url: String, offlineOnly: Boolean): ByteArray?
+    fun formatTime(ms: Long): String
+    fun formatDateTime(ms: Long): String
+    /**
+     * Called with true when the user connects a radio and false when they disconnect. Android starts its
+     * foreground service (with a partial wake lock) here, while the app is visible, and keeps it through
+     * reconnects, so passive logging continues with the screen locked.
+     */
+    fun onSurveyActive(active: Boolean) {}
+    /**
+     * What background logging is actually doing, as confirmed by the OS (Android: whether the foreground service really
+     * started, and with which types). Platforms that do not suspend logging report [BackgroundStatus.NotNeeded].
+     */
+    val backgroundStatus: kotlinx.coroutines.flow.StateFlow<BackgroundStatus> get() = NOT_NEEDED
+    /** Re-checks permissions and GPS mode and starts background logging again if a radio is connected (user's Retry). */
+    fun retryBackground() {}
+    /** Opens this app's page in the OS settings (permissions); false if not applicable. */
+    fun openAppSettings(): Boolean = false
+    /** Opens the OS setting that exempts the app from battery optimisation; false if not applicable. */
+    fun openBatterySettings(): Boolean = false
+    /** HTTP POST of a JSON body (community sharing). Blocking: call off the UI thread. Returns the response text or throws. */
+    fun httpPost(url: String, body: String): String = throw UnsupportedOperationException("network not available on this platform")
+    /** HTTP GET (community map squares). Blocking: call off the UI thread. */
+    fun httpGet(url: String): String = throw UnsupportedOperationException("network not available on this platform")
+    /** The local time zone's offset from UTC at [ms] (for grouping history by calendar day). */
+    fun utcOffsetMs(ms: Long): Long = 0
+    fun localDayStart(ms: Long, daysBack: Long): Long =
+        (ms.floorDiv(meshsurvey.core.history.History.DAY_MS) - daysBack) * meshsurvey.core.history.History.DAY_MS
+    /** "Sat 27 Nov 2026" in local time. */
+    fun formatDay(ms: Long): String = formatDateTime(ms).take(10)
+    /** Offline place names (bundled GeoNames extract) for naming history days; null if unavailable. Slow: call off the UI thread. */
+    fun loadPlaces(): meshsurvey.core.history.Places? = null
+    /** Default GPS source to start automatically (phone GPS on Android), or null. */
+    fun defaultGps(): GpsOption? = null
+}
+
+private val NOT_NEEDED = kotlinx.coroutines.flow.MutableStateFlow<BackgroundStatus>(BackgroundStatus.NotNeeded)
+
+expect fun decodeImage(bytes: ByteArray): ImageBitmap?
+/** PNG bytes of [img], or null if encoding failed. */
+expect fun encodePng(img: ImageBitmap): ByteArray?
+
+/** One simulated world shared by the simulated radio and the simulated GPS. */
+object SimSupport {
+    val world by lazy { SimWorld(seed = 7) }
+    private var location: SimulatedLocation? = null
+    fun location(clock: Clock): SimulatedLocation = location ?: SimulatedLocation(world, clock).also { location = it }
+    /** Simulated radio. Receiver position follows whatever GPS source is active. */
+    fun link(clock: Clock, receiver: () -> Fix?, peerSendsTests: Boolean, peerRefCode: () -> Int? = { null }): RadioLink =
+        SimulatedLink(world, clock, { receiver()?.let { it.lat to it.lon } }, peerSendsTests, peerRefCode)
+}

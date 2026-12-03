@@ -1,0 +1,65 @@
+# Independent code review remediation — first pass done 2026-11-28 (medium effort); higher-effort pass pending
+
+Recorded 2026-11-28. A first, partial pass was made the same day (status table below); a higher-effort review pass is to follow. Each finding must be reproduced
+against the then-current source before anything changes; no new features in that round.
+
+## Brief (as given)
+An independent source review identified several potential defects and implementation limitations. Review and reproduce each
+finding against the latest repository before changing anything. Do not add new features during this development round.
+
+1. Review the Android release-signing configuration. Prepare a migration to a privately controlled release key without
+   unnecessarily losing existing user data.
+2. Investigate null assertions in Health.paired(), particularly when one receiver has no comparable observations. Return
+   insufficient evidence rather than throwing an exception.
+3. Review PairCompare's time alignment. Clock disagreement must not silently produce inaccurate geographic or
+   receiver-availability comparisons. Preserve uncertainty when the correct alignment cannot be established.
+4. Audit configuration and protocol compatibility throughout PairCompare, EquipmentCompare and Health. Unknown or
+   incompatible settings must not produce unsupported hardware-performance conclusions.
+5. Remove any diagnostic fallback that treats a missing signal difference as a measured zero difference.
+6. Review statistical sample requirements independently for each measurement metric.
+7. Audit the GeoJSON importer for malformed files, invalid coordinates, unsupported units and incorrect interpretation of
+   generic properties.
+8. Review community upload consistency across interrupted spreadsheet operations. Add recovery tests for partially completed
+   writes.
+9. Review community aggregation terminology, including contributor counts, effective sample counts and approximate weighted
+   medians.
+10. Audit community privacy disclosures and contribution previews. Do not claim complete anonymity.
+11. Verify that simulation provenance remains isolated across every import, export, aggregation and upload path.
+12. Independently review all transmission safeguards. Keep unvalidated automated RF functions unavailable by default and do
+    not weaken existing protections.
+13. Review release gating so debugging artifacts cannot be mistaken for validated public releases.
+14. Reconcile the README, PROJECT_STATUS.md, UNVERIFIED.md, compatibility documentation and actual implementation.
+
+For each finding, report whether it was reproduced, the relevant source files, the correction if required, regression tests
+added, and actual validation results. Do not accept these findings blindly: verify them against the current source first.
+Preserve all existing working functionality and follow CLAUDE.md. No architectural rewrites, weakened tests, placeholders or
+unrelated additions. The objective of this release is greater reliability and confidence in the existing functionality, not
+a larger feature list.
+
+## Notes for whoever picks this up (context, not conclusions)
+* Item 12 overlaps features added 2026-11-28 (adaptive pings, beacon DM restart, observer DM answers, remote admin): these are
+  user-started or opt-in today; the review must decide what "unavailable by default" means for each, with the user.
+* Item 13: CI builds every push as `0.1.<run>`; tagged `v*` runs make releases. The APK is signed with a public test key.
+* Item 8: the sheet script batches writes per part; withdrawal rewrites the `cells` tab (clear + set) — a partial-write case.
+* Result cards (Results.pair / Results.survey) use PairCompare output, so items 2–6 affect them too.
+
+## Status after the first pass (2026-11-28)
+Validation = `tools/verify-core.sh` (182 tests) locally, plus CI (Gradle core tests incl. desktop-only tests, Android + Windows
+builds, rendered screens). "Reproduced" means a test failed (or crashed) on the code before the fix.
+
+| # | Finding | Reproduced? | Files | Correction | Regression test | Status |
+|---|---|---|---|---|---|---|
+| 1 | Android release signing | Confirmed by inspection: APK signed with a public test key | androidApp/build.gradle.kts | Not changed (needs a private key the user controls; must not be committed) | – | **Open**: plan a key migration (Android refuses an update signed with a different key → users must uninstall once unless the old key signs a rotation; export data first) |
+| 2 | Null assertions in Health.paired() | **Yes** — NullPointerException when one receiver has ≥ 50 comparable packets and the other none | analysis/Health.kt | Returns an "insufficient" finding | RemediationTest.pairedHealthWithOneSidedDataIsInsufficientNotACrash | Fixed |
+| 3 | PairCompare time alignment | Not reviewed in this pass | analysis/PairCompare.kt | – | – | **Open** |
+| 4 | Config/protocol compatibility in PairCompare, EquipmentCompare, Health | Not reviewed in this pass (PairCompare already excludes "different settings"; EquipmentCompare not checked) | analysis/* | – | – | **Open** |
+| 5 | Missing difference treated as 0 dB | **Yes** — Health.historical reported "Reception unchanged" when no metric was present in both surveys | analysis/Health.kt | Returns "No signal difference could be measured" (insufficient) | RemediationTest.missingDifferenceIsNotReadAsZero | Fixed (other `?: 0` fallbacks in analysis/ not yet audited) |
+| 6 | Per-metric sample requirements | Not reviewed in this pass | analysis/* | – | – | **Open** |
+| 7 | GeoJSON importer | **Yes** — malformed points threw IllegalArgumentException; generic `value` was read as dBm; no coordinate or dBm range checks | map/Prediction.kt | Malformed rings dropped, coordinates and dBm range checked, `value` no longer accepted | RemediationTest.geoJsonImporterRejectsMalformedAndGenericInput | Fixed |
+| 8 | Community upload consistency on interrupted writes | Not reviewed in this pass | tools/community/Code.gs | – | – | **Open** (withdrawal rewrites the cells tab: clear + set) |
+| 9 | Aggregation terminology | Partly: aggregate `n` is now weighted (per-contributor cap) and `contributors` counts sessions | Code.gs, docs/COMMUNITY.md | Not changed | – | **Open** |
+| 10 | Privacy disclosures | Partly done earlier the same day ("pseudonymous", Google sees IPs) | CommunityUi.kt, COMMUNITY.md, README | Wording changed earlier | – | Review previews in the higher-effort pass |
+| 11 | Simulation isolation | Existing SimulationIsolationTest; new Lab/Results code reads only the active engine's store (simulated radios use a separate database) | – | – | existing | Not re-audited end to end |
+| 12 | Transmission safeguards | Design issue confirmed: adaptive pings, beacon + DM restart, observer DM answers and remote admin were available without hardware validation | engine/Station.kt (SharedState.experimentalTx), abtest/AbTesting.kt, admin/RemoteAdmin.kt, engine/SurveyEngine.kt | Gated in core behind "Experimental transmit features" (Lab tab), **off by default**; RX-only still blocks all | AdaptiveEngineTest.experimentalTransmitFeaturesAreOffByDefault | Fixed (existing safeguards unchanged) |
+| 13 | Release gating | Confirmed: push builds were named like releases (MeshSurvey-Lite-0.1.N.msi) | .github/workflows/build.yml | Push builds now end in `-dev-untested`; tagged releases unchanged | CI | Fixed (signing: see 1) |
+| 14 | Docs vs implementation | Partly: CHANGELOG/PROJECT_STATUS/UNVERIFIED updated for this round | docs | – | – | **Open**: full reconciliation in the higher-effort pass |

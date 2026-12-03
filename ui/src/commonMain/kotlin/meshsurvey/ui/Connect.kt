@@ -1,0 +1,126 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+package meshsurvey.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import meshsurvey.core.radio.LinkKind
+import meshsurvey.core.radio.RadioLink
+import meshsurvey.core.radio.RadioState
+
+/** Radio connection chooser, used by the start panel and Settings. */
+@Composable
+fun ConnectionSection(model: UiModel, onConnected: () -> Unit = {}) {
+    val engine = model.engine
+    val platform = model.platform
+    val scope = rememberCoroutineScope()
+    val radio by engine.radioStatus.collectAsState()
+    val wanted by engine.connectionWanted.collectAsState()
+    var options by remember { mutableStateOf<List<ConnectionOption>>(emptyList()) }
+    var scanning by remember { mutableStateOf(false) }
+    var host by remember { mutableStateOf("meshtastic.local") }
+    // Empty by default: the app asks for the PIN when the radio wants one (a pre-filled 123456 broke random-PIN radios)
+    var pin by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf<String?>(null) }
+
+    fun scan() {
+        scanning = true
+        scope.launch {
+            options = try { platform.discoverConnections() } catch (e: Exception) { msg = e.message; emptyList() }
+            scanning = false
+        }
+    }
+    LaunchedEffect(Unit) { scan() }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("${radioLabel(radio.state)} ${radio.detail}" + (engine.reconnectInS?.let { " · reconnecting in $it s" } ?: ""), fontSize = 13.sp)
+        val receivers by model.station.receivers.collectAsState()
+        if (wanted) Button(onClick = { model.disconnectSelected() }) {
+            Text(if (receivers.size > 1) "Disconnect ${engine.radioLabel()}" else "Disconnect")
+        }
+        if (wanted) Text("Connecting another radio below adds it alongside this one; each radio logs separately " +
+            "(it can be on a different preset). Tap a radio's chip in the top bar to view it.", fontSize = 11.sp, color = Pal.muted)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedButton(onClick = { scan() }, enabled = !scanning) { Text(if (scanning) "Searching…" else "Search again") }
+            if (options.any { it.needsHost }) OutlinedTextField(host, { host = it }, label = { Text("Network node host (TCP)") }, singleLine = true, keyboardOptions = DoneKeyboard, keyboardActions = doneActions(),
+                modifier = Modifier.width(220.dp))
+            if (options.any { it.needsPin }) OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(6) },
+                label = { Text("Bluetooth PIN (optional)") }, singleLine = true, keyboardOptions = DoneKeyboard, keyboardActions = doneActions(), modifier = Modifier.width(150.dp))
+        }
+        if (options.any { it.needsPin }) Text("Leave the PIN empty: if the radio asks for one while pairing, you will be asked for the PIN " +
+            "on its screen. Only needed the first time Windows pairs with a radio; screenless radios such as the RAK4631 use 123456 unless changed.",
+            fontSize = 11.sp, color = Pal.muted)
+        if (options.any { it.needsPin } && pin == "123456") Text("123456 is the factory PIN: anyone nearby can pair with a radio that " +
+            "still uses it. Consider changing it in the radio's own settings (Meshtastic: Bluetooth config; MeshCore: companion settings).",
+            fontSize = 11.sp, color = Pal.warn)
+        options.forEach { o ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("${o.kind.label}: ${o.label}", color = if (o.available) Color.Unspecified else Color.Gray)
+                    o.note?.let { Text(it, fontSize = 11.sp, color = Pal.muted) }
+                }
+                val inUse = model.connectedOption.any { (e, id) -> id == o.id && e.connectionWanted.value && o.kind != LinkKind.SIMULATED }
+                Button(enabled = o.available && !inUse, onClick = {
+                    try {
+                        // First radio uses the empty slot; any further radio gets its own engine and becomes the selected one.
+                        // Simulated radios always get their own engine on the separate simulation database.
+                        val target = when {
+                            o.kind == LinkKind.SIMULATED -> model.station.addSimulatedReceiver()
+                            !engine.connectionWanted.value && !model.station.isSimulated(engine) -> engine
+                            else -> model.station.receivers.value.firstOrNull { !it.connectionWanted.value && !model.station.isSimulated(it) }
+                                ?: model.station.addReceiver()
+                        }
+                        val engine = target
+                        val h = if (o.needsPin) pin else host
+                        val peer = model.peerSendsTests
+                        val simFactory: () -> RadioLink = {
+                            SimSupport.link(engine.clock, { engine.fix.value }, peer, { engine.referenceState.value.session?.refCode })
+                        }
+                        val realFactory: () -> RadioLink = { platform.openLink(o, h) }
+                        if (o.kind != LinkKind.SIMULATED) realFactory() // validate now so errors show immediately
+                        engine.connect(if (o.kind == LinkKind.SIMULATED) simFactory else realFactory); msg = null
+                        model.connectedOption[engine] = o.id
+                        model.engine = engine
+                        if (model.gpsOption == null || model.gpsStatus.startsWith("Location permission")) {
+                            if (o.kind == LinkKind.SIMULATED) model.gpsOptionsSim() else platform.defaultGps()?.let { model.startGps(it) }
+                        }
+                        onConnected()
+                    } catch (e: Exception) { msg = e.message ?: e.toString() }
+                }) { Text(when { inUse -> "Connected"; wanted -> "Connect another"; else -> "Connect" }) }
+            }
+        }
+        if (radio.state == RadioState.DISCONNECTED && options.isEmpty() && !scanning) Text("No radios found.", fontSize = 12.sp)
+        msg?.let { Text(it, color = Pal.bad, fontSize = 12.sp) }
+    }
+}
+
+@Composable
+fun ConnectDialog(model: UiModel, onClose: () -> Unit) {
+    AlertDialog(onDismissRequest = onClose, confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+        title = { Text("Connect a radio") },
+        text = { Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) { ConnectionSection(model, onConnected = onClose) } })
+}

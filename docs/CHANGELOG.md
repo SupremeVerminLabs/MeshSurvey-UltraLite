@@ -1,0 +1,797 @@
+# Change log
+
+Verification status keys: **Implemented** · **Compiled** (by a real compiler; says where) · **Simulator tested** ·
+**Integration tested** · **Hardware tested** (physical radio; says which) · **Unverified**.
+
+## Unreleased: RSSI of 0 dBm no longer recorded as unknown, 2026-12-02
+
+* A Meshtastic packet received at exactly 0 dBm (two radios side by side) has no RSSI field on the wire (protobuf omits zeros);
+  MeshSurvey recorded it as "RSSI unknown". Like SNR already, an absent RSSI with SNR present is now read as 0 dBm
+  (`MeshProto.decodePacket`; test `ProtocolTest.snrZeroVsUnknown`). Found in the 2026-12-02 A/B test: 24 of 7,971 receptions.
+
+## Unreleased: Dual page per protocol pair, and a prominent Stop, 2026-12-02
+
+* **Dual page with four radios.** One comparison section per protocol (Meshtastic A vs B, MeshCore A vs B), each with its own run,
+  score, A/B pickers and New run. Only radios of the same protocol are paired, since packets cannot match across protocols
+  (`DualPairing.sections`, core). A radio without a partner is named. A radio of one pair connecting, dropping out or
+  coming back never restarts the other pair's run. Two radios of one protocol: one section, as before. Change: two radios of
+  *different* protocols are no longer compared with each other (they could never match a packet).
+* **Stop.** A large red Stop at the top of each pair section ends that pair's run and freezes its result (score, chart, export
+  end at the stop time; New run starts again), and stops that pair's two radios' transmit tests like STOP NOW
+  (`Station.stopPair`). A compact red **Stop** in the top bar, first in the status chip row (so on narrow screens it leads the
+  wrapped chip row), appears on every tab only while a Dual run is live or the app is sending, and stops all Dual runs and all
+  of this app's transmissions on every radio. On the Map tab, where the top bar is hidden, it shows as a thin strip above the
+  map. It replaces the small STOP chip that was there. STOP NOW on the Test tab is unchanged.
+* **Tests:** `DualPairingTest` (2, 3 and 4 radios, mixed protocols, a radio dropping out mid-run keeps the other pair),
+  `TransmitSafetyTest.dualStopForOnePairStopsThatPairsTestsButNotTheOtherPairs` (fake transports). CI only.
+
+## Unreleased: message for a silent Bluetooth MeshCore radio, 2026-12-01
+
+* **MeshCore over Bluetooth that connects but never answers.** After three unanswered settings requests on a Bluetooth link, with
+  no MeshCore frame at all from the radio, the failure now names a possible cause: some ESP32 MeshCore firmware stops answering
+  after reconnecting to a device it is already paired with (MeshCore issue #2963; fixed upstream by PR #3005 by Alexander Hoffer).
+  It suggests updating the radio's firmware or removing the pairing and connecting again. It names no firmware version. A radio
+  that sent anything keeps the general message, and USB is unchanged (`RadioClient.MESHCORE_SILENT_ON_BLE`). Seen on a Heltec V3
+  with 1.15.0 (silent on every bonded reconnect); after the owner updated it to 1.18.0, bonded reconnects answered. Tests:
+  `MeshCoreTest.silentBluetoothMeshCoreRadioSuggestsTheEsp32ReconnectIssueAsAPossibleCause`,
+  `bluetoothMeshCoreRadioThatAnsweredSomethingKeepsTheGeneralMessage` (CI only).
+
+## Unreleased: Windows MeshCore Bluetooth, attempt 1, 2026-12-01
+
+* **Windows helper, MeshCore path only** (`meshsurvey-ble.cpp`). After the shared steps (device, session, Meshtastic service check),
+  a MeshCore radio now: logs each step with elapsed time (`log meshcore: ...` in the Monitor); waits up to 10 s for the GATT session
+  to report Active before its own service request (and continues, logged, if it does not, as Bleak notes activation can need a
+  request); reads the Nordic UART characteristics with one `GetCharacteristicsAsync` call (cached, then uncached only if that finds
+  nothing or does not finish) instead of two uncached per-UUID lookups. The Meshtastic path is unchanged. Reason: on a RAK4631
+  (`companion_radio_ble`, v1.18.0) the per-UUID uncached lookup timed out after 15 s every time, while meshcore_py 2.3.22 / Bleak 3.1.0
+  (which reads all characteristics in one call, default cache mode) connected and got APP_START, DEVICE_QUERY and battery replies in
+  1.6 s. **Compiled** in CI only; **Unverified** on hardware until the installer is tested.
+
+## Unreleased: USB warning for Bluetooth-only MeshCore firmware, 2026-12-01
+
+* **USB probe message.** When a USB radio answers neither the MeshCore identity request nor three Meshtastic config requests, the
+  failure now says it may be a MeshCore radio running Bluetooth-only companion firmware (a `companion_radio_ble` build has no USB
+  companion interface) and suggests Bluetooth (`RadioClient.NO_REPLY_ON_USB`). Nothing else changed: same requests, same timing.
+  Prompted by the RAK4631 bench (COM5): its firmware is `RAK_4631_companion_radio_ble`, confirmed by the owner, and it never
+  answered over USB. **Implemented**, test `MeshCoreTest.silentUsbRadioIsReportedAsPossiblyBluetoothOnlyMeshCoreFirmware`
+  (compiled and run in CI only; no local JDK). The MM-02 probe-timing change is dropped for now: the silent USB radio is explained
+  by its firmware, not by probe timing.
+
+## Unreleased: Community batch 2 (ultrareview findings 1–4), 2026-12-01
+
+* **Withdraw for partial and failed uploads (finding 2, COM-07 partial half).** Withdraw is offered for Uploaded, Partially uploaded
+  and Failed sessions whenever the record holds its session key, its private token and an address for the destination it was made
+  for (`Contributions.canWithdraw`), including when the current privacy settings block Resume. Zero local acknowledgements do not
+  prove the server holds nothing, so a failed attempt counts. Withdrawal goes to the record's own destination (`endpointFor`). If it
+  fails or is refused, status, receipt, token and frozen parts stay as they were and the error is shown; it can be tried again.
+* **Resume check without false refusals (finding 1).** The check on frozen parts no longer compares them with a freshly built summary,
+  whose own-radio names (connected radios) and local days (time zone) can legitimately differ. It now checks what privacy and sharing
+  choices decide: a square holding any reception now inside a privacy zone, or no longer built from the session, blocks; a
+  quality-flagged square blocks while flagged squares are not shared; an equipment detail blocks when its category is no longer
+  shared (a changed value of a still-shared category does not). Eligible retries resend the original parts byte for byte.
+* **No unsafe restart (finding 3).** A blocked resume never prepares a new upload, even with zero local acknowledgements: a reply can be
+  lost after the server accepted a part, and the server contract (`tools/community/Code.gs`) recognises parts by batch id only,
+  keeps the first accepted part's withdrawal hash and has no status query, so the app cannot establish that nothing was accepted, and
+  a changed part under the same batch id would be answered "already accepted" and dropped. The message says so and points to
+  Withdraw; restoring the earlier setting lets Resume continue. A record left Uploading by an interrupted attempt is shown as
+  Failed/Partial when blocked, so it can be withdrawn.
+* **Wording (finding 4).** A failed manual upload no longer says "will resume without duplicating"; it says to press Resume.
+* **Tests:** `CommunityTest` 24 → 32, against a fake server with the script's rules (batch-id dedupe, delete hash from the first accepted
+  part, token-checked withdrawal, "unknown session", no re-adding after withdrawal) plus replies lost after acceptance. New: a partial
+  upload blocked by a new zone is withdrawn from the server; a failed withdrawal keeps receipt and token and can be retried;
+  withdrawal goes to the record's destination and needs its token; unplugging a radio or changing time zone does not block a resume
+  and the remaining parts go byte for byte; a newly excluded square (also one only partly covered by a zone) still blocks; a changed
+  equipment value does not block but a stopped category does; a lost reply is resumed unchanged and not counted twice; a lost reply
+  after acceptance is never replaced by a changed upload and is withdrawn with the original token. **Verification:** no JDK on the
+  development machine, so these ran in CI only (see CHECKPOINT for the run).
+* **Tracked, not changed:** #5 old auto-upload permission cannot be revoked (consent cleanup); #6 Android 14+ does not re-plan the
+  foreground service when Location is switched back on (device follow-up: screen-off position logging); #7 re-selecting phone GPS
+  restarts the service twice (deferred).
+
+## Unreleased: manual-only community uploads, rechecked resumes, offline mode, 2026-12-01
+
+* **Manual-only.** Every upload is a session the user approves with Upload after its preview. `ShareSettings.AUTOMATIC_UPLOADS_ENABLED`
+  is false: `autoUploadActive` is always false, `autoCandidates` is always empty and the app's background upload loop is not started,
+  so a standing permission saved by an earlier version and scheduled retries make no request. The saved permission keeps its
+  destination and cutoff (`autoUploadGranted`) and is never carried to another destination; records, receipts, frozen parts and
+  withdrawal tokens are untouched. Settings → Community says so and lists unfinished uploads waiting for **Resume…**.
+* **Resume rechecks privacy (COM-01).** A resumed upload still sends the parts exactly as first prepared, but first checks every unsent
+  part against the current privacy zones, flagged-square choice and equipment choices. If anything is no longer allowed, nothing is
+  sent, the record keeps its receipt, token and parts, and the session says *not resumed* and why (withdrawal still works).
+* **Offline mode** (Settings → Map tiles, persisted) replaces "Offline only", which stopped tile downloads but not community requests.
+  It uses cached or local tiles only and makes no community request (map download, upload, withdrawal, report); saved community
+  squares stay on the map. Radio connections are not affected. Community → Off now says it makes no community request.
+* **COM-02:** the community settings views share one observable copy (`UiModel.shareSettings`) instead of separate remembered copies
+  that could overwrite each other's newer choices.
+* README: community server instead of "Google Sheet", manual-only and offline wording, status as an AI-assisted hobby prototype with
+  early hardware evidence. COMMUNITY.md and USER_GUIDE.md updated.
+* **Tests:** `CommunityTest` 19 → 24: permission kept per destination but unused; old consent and a due retry make zero posts (records
+  unchanged); manual upload after preview sends only that session; a new zone over an unsent part blocks the resume (no request,
+  receipt and token kept, withdraw still works); a still-allowed resume completes; equipment or flagged sharing switched off blocks the
+  resume; offline mode makes no request and keeps saved squares. Three older assertions changed to the manual-only policy.
+  RED: the zone case uploaded all 700 squares ("Uploaded: 700 of 700"); the equipment case posted; the consent cases sent.
+  **Verification:** all core tests run offline against real SQLite (Python bridge, `tools/sqlite_bridge.py`): 56 classes, 352 tests,
+  0 failed (`ConcurrentReadTest` excluded: needs sqlite-jdbc). UI changes compiled by CI only. Tile offline path checked by reading
+  `TileDiskCache.bytes` (no automated UI test).
+
+## Unreleased: Android background logging reports what really started (IND-02, IND-06), 2026-12-01
+
+* The foreground service always asked for both the `location` and `connectedDevice` types. On Android 14+ a missing prerequisite for
+  either type makes Android refuse the whole service, so a Bluetooth user who denied location lost background logging; the
+  service then stopped silently and the app still showed the radio as logging until the screen locked.
+* The types are now chosen per start by `BackgroundPlan` (core): `location` only while phone GPS is the selected source and location
+  is granted and switched on; `connectedDevice` whenever a radio is connected. The manifest adds the install-time
+  `CHANGE_NETWORK_STATE` permission, which Android 14 accepts as the `connectedDevice` prerequisite, so USB and TCP radios qualify
+  with Bluetooth denied. Switching GPS source re-promotes the service with the new types (only while the app is on screen).
+* The service now reports back: Running (with or without phone location), Failed with Android's reason, no confirmation within
+  15 s, or stopped by Android. A bar on every tab shows a failure or "logging without positions", with **Retry** and **App settings**;
+  Settings → Background logging shows the status. Coming back to the app re-checks permissions and retries a failed start.
+* IND-06: `AndroidSqlDriver` closes each compiled write/insert statement on success and on failure.
+* **Tests:** `BackgroundPlanTest` (9) for the type choice, including Bluetooth granted / location denied. RED: missing symbols.
+  **Verification:** core tests pass offline. The Android service, status reporting and statement closing are compiled by CI only;
+  no native Android test or device run (there is no instrumented-test setup; see docs/CHECKPOINT.md).
+
+## Unreleased: one app per data folder on Windows (IND-01), 2026-12-01
+
+* A second normal launch of the desktop app used the same database and ran startup recovery against it, marking the first copy's live
+  survey interrupted and ending its test sessions while that copy kept writing. The app now takes an OS file lock on
+  `<data folder>/meshsurvey.lock` **before** the database is opened, migrated or recovered. A second copy writes a line to
+  `launch.log`, shows "MeshSurvey is already running" and exits (code 3) without touching the store. The OS drops the lock when the
+  holder exits or is killed. If the lock cannot be taken at all, the app refuses to open the database and says why.
+  `--self-test`, `--render-screens` and `--bench` are unchanged (they do not use the normal data folder).
+* **Tests:** `DataDirLockTest` (6): a child process holding the lock while writing blocks a second acquisition before any store
+  open; lock reacquired after the holder is force-killed and after a normal release; different folders independent; `dir/sub/..`
+  is the same lock; a missing folder is created. RED: with a shared (non-exclusive) lock the two cross-process cases failed.
+  **Verification:** passed offline on Linux (standalone compile). Windows CI now launches the installed app normally, checks a second
+  launch is refused while the first keeps running, kills the first and checks a third launch starts. Not run by a person on Windows.
+
+## Unreleased: Community server (Cloudflare D1) is the default, 2026-12-01
+
+* New destination `COMMUNITY` = the public Worker `https://meshsurvey-community.grz259p9jg.workers.dev` (public address only). Fresh installs
+  start on it with the map's Community layer on (view only), automatic upload off, and privacy zones still required before any upload.
+* The earlier Apps Script sheet is `DEFAULT` ("Legacy sheet"): kept for installs that have records under the `default` key or a standing
+  upload permission that names it. Saved Off and Custom choices are untouched. A Custom address equal to the Worker shares receipts with
+  `COMMUNITY` (same destination key). Rules are in docs/COMMUNITY.md ("Upgrading").
+* The automatic-upload permission now names the destination it was given for (`auto_dest`); another destination asks again. Old saved
+  permissions are stamped with the destination saved beside them. Community map cache rows and `since` versions are per endpoint.
+* Automatic upload also records when it was allowed (`auto_since`): sessions that ended earlier are never sent automatically, only by
+  the Upload button (audit COM-03, auto-upload part). Failed or partial uploads of older sessions keep their retries.
+* The "report something odd" action is hidden/refused where the destination lacks it (the Worker). Settings text names the provider
+  (Cloudflare / Google / operator) and says that viewing the layer sends the approximate viewed area.
+* **Tests:** eleven new cases in `CommunityTest` (fresh defaults, Off/Custom/legacy upgrades, receipts, consent, per-endpoint cache, offline,
+  oddity gating). RED was a compile failure (new symbols missing). **Verification:** core compiles offline; these tests need SQLite, so
+  they have **not been run** outside CI. UI compiled by CI only. Not run on a device or against the live Worker.
+
+## Unreleased: Missing RSSI is reception evidence (MET-03), 2026-11-30 (offline only)
+
+Checked against source first: confirmed in `PredictionCompare.compare`. A reception with a position but no RSSI was skipped
+completely, so a cell where the transmitter was heard could be drawn as "Passed through, not heard" when the track crossed it.
+
+* New cell class "Heard, no RSSI to compare": reception evidence that is kept out of the agree/stronger/weaker comparison and
+  out of the heard-cell denominators; the summary reports it separately (`heardNoRssiCells`), and the Map's prediction card and
+  legend show it. A cell with both kinds of receptions keeps its RSSI comparison.
+* **Tests:** two new cases in `PredictionTest`; the first fails with the old skip restored. The offline run showed no other new
+  failures (SQLite-dependent tests cannot run there). UI wiring compiled by CI only. Not run on a device.
+
+## Unreleased: Survey verdict counts SNR samples (MET-07), 2026-11-30 (offline only)
+
+Checked against source first: confirmed in `Results.survey` (the audit said "History"; the History list itself only shows a best SNR).
+The survey card counted every reception with any signal field, so a session of RSSI-only receptions said "Nothing heard yet",
+and one SNR sample among 20 or more receptions could produce a "Good" verdict.
+
+* The verdict now needs at least 20 SNR samples. "Nothing heard yet" appears only when nothing was received; RSSI-only data says
+  "Heard N nodes ... no SNR values recorded"; a caveat states how many receptions carried an SNR.
+* **Tests:** three new cases in `ResultsTest`; two fail without the fix. **Verification:** this offline environment now compiles all
+  of core with the bundled Kotlin compiler; 151 test cases ran with no failures other than those needing SQLite (which this
+  environment lacks), and CI remains the full check. Not run on a device.
+
+## Unreleased: Reset filters resets only filters (GUI-08), 2026-11-30 (offline only)
+
+Checked against source first: confirmed. "Reset filters" rebuilt the Map settings from a short list of fields, so it also turned
+off the ping-sender and community layers, and cleared an active replay window (History).
+
+* `MapFilter.withFiltersCleared()` clears only time range, preset, signal, GPS accuracy, own devices, receiver, protocol and the
+  node selection. `MapFilter`, `Metric` and `TimeRange` moved to core (`meshsurvey.core.map`) so this is testable; the UI keeps
+  the same names through type aliases.
+* **Tests:** `MapFilterResetTest` (2 cases; clearing the window makes one fail). Standalone Kotlin compile run; full Gradle suite not
+  re-run here; the UI wiring (type aliases, button) is compiled by CI only. Not run on a device.
+
+## Unreleased: Lab antenna plot survives a receiver switch (GUI-07), 2026-11-30 (offline only)
+
+Checked against source first: confirmed. The plot kept its chosen node across radio switches, and Plot ran
+`located.first { it.num == node }`, which throws when the new receiver does not know that node.
+
+* The choice and the old plot are now reset per receiver, and a chosen node the current receiver lacks is treated as "nothing
+  chosen" (`Selection.stillAvailable`), so the Plot button is disabled instead of throwing.
+* **Tests:** `LabSelectionTest` (3 cases; the throwing behaviour fails it). Standalone Kotlin compile run; full Gradle suite not
+  re-run here; `LabScreen` wiring compiled by CI only. Not run on a device.
+
+## Unreleased: Replay window and the Time control (GUI-06), 2026-11-30 (offline only)
+
+Checked against source first: confirmed. While History replay set an absolute window, the Map filter still showed an active
+relative Time menu (and counted it in "Filters (n)") although the window overrode it.
+
+* One rule, `MapTime.interval`, now gives the effective interval for the Map's query, track and cell loading. During replay the
+  filter dialog replaces the Time menu with the replay window's start and end, and the active-filter count ignores the unused control.
+* **Tests:** `MapTimeTest` (4 cases). Run with a standalone Kotlin compile; full Gradle suite not re-run here (no dependency cache);
+  `MapScreen` wiring compiled by CI only. Not run on a device.
+
+## Unreleased: Map cell details match the map (GUI-05), 2026-11-30 (offline only)
+
+Checked against source first: confirmed. The cell dialog re-queried receptions with its own limit (2,000, not the map's 50,000)
+and recomputed track and tests without the map's rules (accuracy limit, receiver/protocol sessions, one track point per second,
+no track when a signal or device filter is on, no tests for MeshCore or heard-group filters), so a cell could show other counts
+than the colour it had on the map.
+
+* The dialog now shows the map's own computed cell and lists receptions from the set the map loaded (`Coverage.cellObservations`).
+  When the map was truncated to the newest 50,000 receptions the dialog says so.
+* **Tests:** `CellDetailTest` (3 cases; two fail with the cell filter and ordering removed). **Verification:** the new test and
+  `Coverage` compiled and run offline with a standalone Kotlin 2.0.21 compile (no Gradle dependency cache here, so the full
+  suite was NOT re-run); the `MapScreen` change is compiled by CI only. Not run on a device.
+
+## Unreleased: Android file saves report failure honestly (GUI-04), 2026-11-30 (offline only)
+
+Checked against source first: confirmed. Save, open and the MBTiles copy used `?.use`, so a provider that returned no stream
+reported "Saved" (save) or a copied map that did not exist (MBTiles); open treated it as a cancelled pick; an exception
+(provider error, revoked permission, disk full) crashed or was swallowed.
+
+* New `FileIo` (core, shared by Android and desktop JVM): save reports success only after the write, flush and close
+  complete; a null stream, an open/write/close error is a failure with a plain reason; the MBTiles copy goes through a
+  `.part` file renamed into place, so a failed copy leaves no partial map; open distinguishes failure from cancel.
+* `MainActivity` uses it and shows the reason as a message; the callback gets null, so no screen reports success.
+* **Tests:** `SafeFileIoTest` (11 cases). The null-stream test fails with the old behaviour restored.
+* **Verification:** compiled and run offline with a standalone Kotlin 2.0.21 compile (the Gradle dependency cache is not
+  available in this environment, so the full Gradle suite was NOT re-run); `MainActivity` is compiled by CI only.
+  **Hardware/device: not run** (no Android device or document provider exercised).
+
+## Unreleased: Receiver identity and position provenance (audit batch 6), 2026-11-30 (offline only)
+
+Checked against the source first; all four confirmed. **Unit tested** (245 core tests, `ReceiverIntegrityTest`; each new test
+fails with its fix removed). **Hardware: not run.**
+
+* **RAD-01: only real RF receptions count as test evidence on Device B.** Test packets that arrived through MQTT are ignored
+  (they no longer start a reference session or count as delivered). Tests the radio queued while the app was away are kept
+  but without a position, using the same lateness rule as the passive log. DM answers ignore messages that came via MQTT.
+* **RAD-02: equipment profile per radio.** A second radio on the same slot no longer inherits the first radio's profile. A
+  profile picked before any radio connects (or the old single setting) goes to the first radio and is remembered for it.
+* **RAD-03: GPS quality per radio.** The DOP/satellite estimate is cleared when the connection changes; a radio only gets its
+  own saved estimate back.
+* **MET-11: a simulated position never reaches a real radio.** The engine drops simulated fixes unless the radio itself is
+  simulated, and the last fix is cleared when the position source changes or stops.
+* **Not done:** existing databases are not cleaned. Older MQTT-derived test rows can't be told apart. Real observations that
+  got a simulated position can be found by `fix_source = SIMULATED`; track points have no fix-source column (adding one is a
+  schema change, deferred).
+
+## Unreleased: Transmit-safety fixes from the independent audit, 2026-11-30 (offline only; nothing transmitted)
+
+Audit reports: docs/audit/. Each finding was checked against the source first. **Simulator/unit tested** (239 core tests,
+`TransmitSafetyTest`, `StreamWriterPermitTest`; each new test fails with its fix removed). **Hardware: not run.**
+
+* **RF-01: RX-only and STOP now cancel sends still waiting in the app.** Every radiating send (test packet, DM answer, remote
+  admin) carries a permit that the stream writer thread and the Android Bluetooth queue check again right before writing.
+  RX-only or STOP withdraws it; dropped tests are recorded as *not transmitted* (`CANCELLED_BEFORE_RADIO`) and the app's
+  transmission count is corrected. Settings restores, config reads and heartbeats are not affected. A packet already handed to
+  the radio, or to the Windows Bluetooth helper, can still go out; the RX-only text now says so. Android BLE path: compiled in
+  CI only, not unit tested.
+* **RF-02: timed sessions pause above 25 % channel use** (reported or estimated) or with a full radio queue, before every
+  test including the first, as the README already promised. Starting is still refused above 40 %.
+* **RF-03: adaptive ping limits survive session changes and app restarts.** A new scheduler is seeded with this radio's tests
+  from the last hour (from the database), so the 15 s floor, 3 %/10 min and 240/hour caps count earlier sessions.
+* **RF-04: DM answers end with the reference session.** Stop or expiry turns them off; a session started automatically by an
+  incoming test never answers; a different radio on the same slot ends the session.
+* **RF-05: RX-only is a full STOP**: it also disarms a finished beacon's DM restart and DM answers on every radio, so turning
+  RX-only off again revives nothing.
+* **RF-06: background behaviour documented as it is**: automated sessions and DM answers continue up to 15 minutes after the
+  app leaves the screen (Settings, Test tab, user guide previously said they stop at once). Behaviour unchanged.
+* **VER-01 noted**: bench B3 evidence from 2026-11-29 is weaker than labelled (any frame counts as an answer). Not fixed yet.
+
+## Unreleased: Fair two-radio and equipment comparisons (audit MET-02, MET-04, MET-09), 2026-11-30 (offline only)
+
+All three confirmed in source at 0d71225 before editing. **Unit tested** (284 core tests, `ComparisonFairnessTest`, 10 new; with
+the rules removed 8 tests fail). Dual tab and Results card changes are compiled by CI only. **Hardware: not run.**
+
+* **MET-02: verified settings.** Two radios are scored against each other only when preset and resolved frequency are known
+  and equal on both sides (10 kHz tolerance). A known difference (preset, region or frequency) is "different settings"; a
+  missing preset or frequency is the new "settings not known" (`PairClass.UNKNOWN_CONFIG`, `excludedUnknownConfig`), counted
+  apart. For a packet only one radio heard, the other radio's settings come from its session, then from its own reception
+  nearest in time (5 min). Before, only preset and region were compared and a missing value counted as compatible.
+* **MET-04: direct receptions for signal comparisons.** Equipment comparisons (Lab experiment, before/after, historical) match
+  only receptions known to be direct (`hop_start == hop_limit`); relayed or unknown-path ones are counted and reported. The
+  side-by-side SNR/RSSI difference and its chart use only packets both radios heard directly. Heard/not-heard counts keep
+  relayed packets.
+* **MET-09: no equipment winner without co-location.** A Dual leader and a side-by-side verdict need positions each receiver's
+  own device recorded (within 100 m), or the user's per-run confirmation ("Radios are side by side"). One station position
+  logged for both radios is not evidence. Measured separation over 100 m is never overridden. Counts, score, p-value and
+  signal readings stay visible, with the reason no verdict is given.
+* **Behaviour change:** a live two-radio run names no leader until confirmed. Older or imported logs without a frequency drop
+  out of two-radio scoring as "settings not known".
+* Older test fixtures now carry a frequency and, where a verdict is expected, co-location evidence.
+* **Opus review of this batch (same day):** MeshCore receptions have no hop_start, so none could count as direct; a flood
+  packet with no repeaters in its path (hops_away 0) now does (`meshCoreDirectFloodPacketsCountAsDirect`). Bench B8 now
+  reports packets left out for different or unknown settings instead of calling it a quiet mesh, and says it names no leader.
+
+## Unreleased: Safety follow-up (Codex review of 706728c and b3c1952), 2026-11-30 (offline only)
+
+All three confirmed in source first. **Unit tested** (274 core tests; each of the 5 new regressions fails with its fix removed).
+The native helper change (C++) is compiled by CI only and has **not** run on Windows Bluetooth. **Hardware: not run** (HV-82).
+
+* **Windows Bluetooth: nothing waits inside the helper after STOP.** Helper protocol 3 reads stdin on its own thread, tags sends
+  that make the radio transmit (`txr <id> <hex>`) and applies `cancel <id>` at once, even while its command thread is busy; the
+  last check is made right before the Bluetooth write. The app sends the cancel on STOP, RX-only, and (via a once-a-second
+  check) when a sender's own condition ends. Only a write the helper has already started can still reach the radio. Protocol 2
+  and 1 helpers still work, with their known limits (2: the one held command can still go out). Regressions:
+  `HelperBleTest.revokedTestPacketsNeverReachTheRadioThroughTheHelper`, `aDmAnswerWhoseSessionEndedIsCancelledInsideTheHelper`,
+  `aProtocol2HelperStillDropsAllButTheOneItHolds` (fake helper, not Windows Bluetooth).
+* **Reference session: queued DM answers are dropped when it ends.** Each DM answer's permit now also asks that its session
+  still runs and DM answers are still on, on every link (stream writer, Android Bluetooth queue, Windows helper). Ending the
+  session or turning answers off no longer leaves an answer to be written. Regressions: `TransmitSafetyTest.endingTheReference
+  SessionDropsItsQueuedDmAnswer`, `turningDmAnswersOffDropsAQueuedAnswer`.
+* **Station STOP reaches a radio whose disconnect is deferred.** A receiver removed while its test preset is restored stays
+  connected for about 2 s; STOP and RX-only now include it. Regression: `TransmitSafetyTest.stationStopReachesAReceiverWhose
+  DisconnectIsDeferred`.
+
+## Unreleased: Trial evidence and Map agreement (audit MET-01, GUI-02), 2026-11-30 (offline only)
+
+Both confirmed in source first. **Unit tested** (268 core tests, `TrialEvidenceTest`; the result-card and evidence tests failed
+before the fix). The screen wiring (Results card, Compare, Map) is compiled by CI only. **Hardware: not run.**
+
+* **One evidence table for every view.** `SessionCompare.forTests` finds Device B's evidence from B's radio (the test's
+  destination): its logging windows and its reference sessions, imported or on a second radio of this app. It used to be found
+  only through B's receptions, so a run B fully missed could never be judged, and the result card's lookup saw only this
+  device's own windows, never an imported B log (new `Store.allWindows`).
+* **MET-01, direct-only rate.** Only trials B observed count (B logged it, or B's radio was logging with a reference session
+  covering it), for the rate *and* the minimum of 5. A complete 0/10 is now Poor, not "unknown"; 1/1 with nine uncovered is
+  "Not enough data"; tests sent while B was not logging are shown as left out. Without B's evidence the rate is unknown (it
+  used to divide receptions by every send). A connected B with no reference session leaves its tests unknown. ACK mode is
+  unchanged: a lower bound, with missing ACKs unknown.
+* **GUI-02, Map.** Test diamonds, cell counts and cell details now use the same per-send evidence, so tests in B's log show
+  blue and tests B was logging but missed show purple.
+
+## Unreleased: RF-01 follow-up (Codex review of 2b519bd), 2026-11-30 (offline only)
+
+Both gaps confirmed in source. **Unit tested** (259 core tests; each new test fails with its fix removed). The Windows helper
+change (C++) is compiled by CI only. **Hardware: not run.**
+
+* **STOP NOW now cancels queued pings.** The Test tab's STOP NOW buttons and the Map's Hybrid stop called the session stop
+  directly, which did not withdraw that radio's queued sends. Every session stop (by hand or automatic) now does, for that
+  radio only. Regression: `TransmitSafetyTest.stopNowOnOneRadioDropsItsQueuedSessionPingButNotTheOtherRadios`.
+* **Windows Bluetooth: revoked sends no longer reach the helper.** The helper handles one command at a time and waits for each
+  Bluetooth write, so "tx" lines the app had written queued up in its input and went out after RX-only or STOP. Helper
+  protocol 2 answers every "tx" with "txdone"; the app keeps at most one "tx" with the helper, holds the rest and asks each
+  radiating send's permit again before writing it. Held sends are reported as cancelled when the link closes. A protocol 1
+  helper (older build) is still written to directly. Regression: `HelperBleTest.revokedTestPacketsNeverReachTheHelper`
+  (fake helper, not Windows Bluetooth).
+* What one radio already received (or the one "tx" the helper is writing) can still be transmitted; nothing recalls it.
+
+## Unreleased: Bench evidence (audit VER-01, VER-02), 2026-11-30
+
+Offline tests only; nothing was run on a radio, and Bench.kt itself is compiled by CI, not by the offline script.
+
+* **VER-01: B3 counts only a real reply.** It used to pass when *any* frame arrived after the probe, so mesh traffic could pass it.
+  `RadioClient` now counts heartbeat replies (a queue-status frame that refers to no packet; the firmware does not echo the
+  heartbeat nonce, so this proves a reply arrived, not which heartbeat) and own-info replies (config_complete with the request's
+  own id). Answering only the own-info fallback is now **INFO**, not PASS. The simulated radio now answers a heartbeat.
+* **VER-02: B5 proves delivery of its own ping.** The second radio's logging is armed first. A reception counts only with the
+  same test session, sequence, packet id and sender. The result separates "first radio refused it", "destination ACK" and
+  "second radio logged it"; ACK without a log at an armed B is a FAIL, and a refused send never passes.
+* The rules live in `BenchEvidence` (core) with `BenchEvidenceTest` (11 tests; the three that guard against unrelated traffic fail if the matching is removed).
+* Earlier B3 results (2026-11-29) stay weak evidence until rerun; see HARDWARE_VALIDATION.md.
+
+## Unreleased: Hardware-readiness pass, 2026-11-29 (overnight, unattended; nothing transmitted, no hardware used)
+
+* **Bench runner** (`MeshSurvey --bench --ports COM3,COM5`, see docs/HARDWARE_SESSION.md): listen-only checks by default;
+  `--allow-tx` sends one test ping A → B; `--allow-config` runs settings and test-preset round trips and restores them.
+  Own temporary database. **Simulated run passes in CI (proves the runner only); Hardware: not run.**
+* **Link reliability** (protocol facts from meshtastic-sdk docs/protocol.md, GPL-3.0 — facts only, no code copied):
+  heartbeat nonce changes every time and is never 1 (1 makes the firmware broadcast NodeInfo); serial/TCP heartbeat every
+  30 s (was 300 s); the two-radio link watch probes with a heartbeat (one queue-status frame back) and falls back to the
+  own-info config dump only when unanswered (the dump every 20 s could itself congest Bluetooth). **U-83, bench B3.**
+* **Managed-mode radios** (DeviceConfig.is_managed = 9, checked against the published config.proto) are refused up front by
+  the settings editor and test presets: the firmware would silently ignore the changes.
+* **Ping location:** v3 test payload (30 B) carries the sender's ≈37 m square (never inside privacy zones, nothing with a
+  poor fix or unreadable zones; switch on the Test screen). Receiver stores it (schema v11) and the map has a
+  "Pings heard (sender squares)" layer. Decoder is now forward compatible. **Builds before this ignore v3 tests: update
+  both devices. U-84, HV-80.**
+* **Android:** community auto-upload now runs on Android (GUI-04); edge-to-edge with system-bar/keyboard insets and
+  status-bar icons matched to the app theme (GUI-16); rotation, keyboard and theme changes no longer recreate the screen
+  (GUI-17/FN-14). **Compiled in CI; device: unverified (HV-81).**
+* **Result cards:** "Farthest heard directly" (direct receptions to the node's advertised position, ≤ 400 km), "Save as
+  image" (PNG of the card text only); a notice when a connected radio has heard nothing for 10 minutes.
+* **Tests:** serial framer property test (random frames, noise, random splits), oversized header, heartbeat nonce,
+  managed mode, ping position (6), farthest heard. 227 core tests pass.
+
+## Unreleased: Radio settings editor and Bluetooth PIN prompt, 2026-11-28
+
+* **Settings → Radio settings** (selected radio, Meshtastic 2.3–2.7): shows preset, region, transmit power, hop limit,
+  role and position broadcast; **Save current settings** keeps one copy per radio (by node number, in the app database);
+  **Restore last save** writes the saved LoRa, device and position sections back byte for byte; **Edit settings** changes
+  only those fields. **Implemented; core tests pass against the simulator (verify-core); Hardware: unverified (U-81, HV-78).**
+* Safety rules as for test presets: every write is reviewed first (changes, warnings, reasons it cannot be done); the
+  current settings are saved automatically before the first edit of a radio with no saved copy; all changed sections go in
+  one edit transaction (begin_edit_settings → set_config… → commit_edit_settings: one save, one restart); every other
+  byte of each section is kept; the result is confirmed by reading the radio back (field by field for edits, exact bytes
+  for restores) and shown as confirmed / different / not confirmed. A plan is refused if the radio's settings changed
+  since it was reviewed.
+* Refused when: RX-only is on, a temporary test preset is open, an automated test is running, firmware is outside
+  2.3–2.7 or unknown, the radio uses a custom LoRa setup or a frequency override (preset not offered), the preset does not
+  fit the region, power is above the region limit, or a frequency slot would not exist. Roles offered: CLIENT, CLIENT_MUTE,
+  CLIENT_HIDDEN, TRACKER, SENSOR, ROUTER (values checked against the published DeviceConfig.Role enum). Channels, keys
+  and other settings are not edited.
+* **Bluetooth PIN (Windows) is asked for, not pre-filled.** The PIN box is empty; if the radio wants a PIN while pairing,
+  a dialog asks for the one on its screen and the answer goes into the same pairing attempt (radios in random-PIN mode
+  show a new PIN for every attempt, so the old pre-filled 123456 always failed for them). A PIN typed in advance is still
+  used directly. MeshCore radios no longer get 123456 by default. **Helper compiled in CI; fake-helper tests pass;
+  Hardware: unverified (U-82, HV-79).**
+
+## Unreleased: Dual radio tab, 2026-11-28
+
+* **Dual tab** (appears while two or more radios are connected): both radios side by side with device model, antenna
+  pulses (green in = packet heard, amber out = packet this app sent), and a game-style score: a packet only one radio
+  heard is +1 for it and −1 for the other. Packets neither heard cannot be counted. **Implemented, core tests pass
+  (verify-core); UI compiled in CI; Hardware: unverified (U-80, HV-77).**
+* **No winner is called early or by chance:** under 30 comparable packets it says "too early"; otherwise an exact sign
+  test (p < 0.05, at least 10 one-sided packets) is needed, and a lead that disappears without its single best sender is
+  "too close to call". Packets are treated as independent, which bursts from one sender can violate.
+* **Silent links are excluded, not scored:** while two radios are ready, each link is asked for the radio's own info
+  every 20 s (local phone API, no RF). A Meshtastic link silent for 45 s (MeshCore 150 s) ends that radio's logging
+  window at its last frame; packets the other radio heard meanwhile are left out. A badge shows "No link gaps
+  detected" / "Some link gaps" / "Unreliable link" — never "no losses". Single-radio logging is unchanged.
+* **Setup checklist** with automatic checks (preset, region, frequency slot, transmit power, firmware, Bluetooth on one
+  or both) and things to confirm (antennas matched, spacing, battery setting, nothing else connected), plus the warning
+  that missed packets can be this app's fault.
+* **Exports:** 1920×1080 PNG chart (running score and per-packet RSSI) for videos, and CSV of every scored packet.
+* Live comparisons (side-by-side card and Dual tab) now include the still-open logging window, so the newest packets
+  are not left out for up to 30 s.
+
+## Unreleased: Simpler pinging for field tests, 2026-11-28 (user decisions)
+
+* **Device B records every test addressed to it**, with or without a participation code; if no reference session is running,
+  the first test starts one (B only listens). The code is optional on Device A; direct-only no longer needs a code.
+* **Experimental transmit switch removed from the Lab tab; those features are on by default.** RX-only remains the master switch.
+* **Windows: no stationary ramp-up** for Hybrid/adaptive pings — a steady interval (≥ 30 s, by channel activity) while parked.
+  Phones keep the 30 s → 2 h back-off.
+* Adaptive pings now say why they wait ("LoRa settings not known yet", "transmit queue full") instead of stalling silently.
+* Airtime caps (3 % per 10 min, 240/h), the 15 s floor and the busy-channel pause are kept: they were not what stopped pings.
+
+## Unreleased: Map mode bar, battery icon, keyboard, 2026-11-28
+
+* **Map mode bar:** Passive · Send ping (one test to the Test-tab target, usual checks) · **Hybrid** (passive logging + adaptive
+  pings to that target: a ping on each new ≈37 m square, backing off when stopped; experimental, default 15–60 s, 2 h; all
+  adaptive-ping checks apply) · red **STOP** whenever the app is sending or has a beacon restart armed (also in the top bar).
+  STOP ends sessions, beacon restarts and DM answers on every radio; radios stay connected and logging (`Station.stopAllTransmissions`).
+* **Screen off / app in the background:** automated sessions (timed, adaptive, Hybrid, beacon) and DM answers now keep running
+  for 15 minutes, then stop; returning to the app cancels the countdown (was: stop immediately). Beacon DM restarts are still
+  refused while the app is in the background. (User decision 2026-11-28.)
+* Radio chips show a drawn battery icon with the level; Enter or tapping outside closes the on-screen keyboard.
+* Tests: MapBarTest (Hybrid gating, STOP on every radio incl. an armed beacon restart). UI itself compiled and rendered by CI only.
+
+## Unreleased: Pre-test hardening (from the 2026-11-28 audit), 2026-11-28
+
+**193 Kotlin unit tests pass locally (kotlinc); CI compiles and renders. Not tested on real radios.** Audit IDs refer to the
+read-only audit doc of 2026-11-28.
+
+* **Crash / transmit safety:** side-by-side no longer crashes while a radio reconnects (FN-01); beacon DM restart disarmed by
+  STOP, background and lost radio, and only accepted as an end-to-end encrypted DM (TX-01, TX-03); automatic preset restore
+  only from the exact test configuration and never under RX-only (TX-02, TX-11); switching experimental features off stops
+  running sessions and DM answers, which also stop in the background and pause on a busy channel (TX-04, TX-05); turning RX-only
+  off asks first and blocked send/start buttons are greyed out (TX-06, TX-10).
+* **Test data:** map loads the newest 50k receptions and says when it is capped (GUI-01); track limited to the filtered radio or
+  protocol and de-duplicated (FN-03); cell dialog counts (GUI-02); Lab A/B/A times (GUI-03); side-by-side verdict only when the
+  radios were together and most packets agree (MI-02); direct-only and ACK delivery denominators (MI-05, MI-06).
+* **Long sessions:** reconnect after an immediate link failure (FN-04); removed radios close properly (FN-05); GPS source hands
+  over when its radio disconnects (FN-09); database indices, schema v10 (FN-12); malformed bundles no longer crash the import
+  (FN-07); exports/import off the UI thread (GUI-08); window close waits for a pending preset restore (GUI-14).
+
+## Unreleased: Lab tab (experimental) and first review fixes, 2026-11-28
+
+**182 Kotlin unit tests pass locally; CI builds/renders. Not tested on real radios.**
+
+* **Lab tab** (experimental; analyses read the log only): before/after (matched by place and sender, 95 % interval, squares
+  gained/lost); link margin and preset advisor (margin above the decode limit, estimated margin on other presets); A/B/A
+  experiment with a 95 % range; antenna pattern (polar plot around a fixed node); site scout (ranks stops); mesh doctor
+  (chatty nodes, large hop limits, frequent positions); compare by firmware / protocol / preset / receiver; HTML report.
+* **Experimental transmit features off by default**: adaptive pings, beacon + DM restart, DM answers and remote admin need
+  the switch in the Lab tab (enforced in core). RX-only still blocks everything.
+* Review fixes (docs/REVIEW_REMEDIATION.md): Health.paired crash, missing difference read as 0 dB, GeoJSON importer crash /
+  generic values, push builds named `-dev-untested`.
+
+## Unreleased: Result cards, side by side, guided tests, replay, new look, 2026-11-28
+
+**Kotlin unit tests (171 local; plus a desktop concurrency test in CI) pass; UI compiled and rendered by CI. Not tested on
+real radios.**
+
+* **Result cards**: a verdict (Good / Mixed / Poor / About the same / Not enough data), a headline, the numbers with their
+  denominators and the caveats, with *Copy result*. For link tests (Test tab, after a session), for every logging session
+  (History → day → Sessions) and for side-by-side comparisons. "No ACK" is never counted as lost.
+* **Side by side** (Test tab, with two radios connected): which radio hears better and by how many dB (median over packets
+  both heard), packets only one heard, and a live chart of the SNR difference; 10 min / 30 min / 2 h.
+* **Guided test** (Test tab): "What do you want to know?" — radio/antenna, coverage, one link, prediction, just listen —
+  with the steps for each; it prepares the right controls but never transmits by itself.
+* **Drive replay** (History → day): Replay / Pause and a time slider; idle gaps are skipped; 30×/120×/600×.
+* **Look**: app icon from the MeshSurvey logo (Windows window + installer, Android adaptive icon); Flat Dark Earth tan
+  theme with signal green; drawn tab icons; shorter top bar; compact guided-test picker.
+* **Map housekeeping**: map data is read and built off the UI thread; the desktop database driver serialises callers so a
+  background read never interleaves with a write transaction (`ConcurrentReadTest`).
+
+## Unreleased: Remote admin (read + reboot) and a test preset that goes back on its own, 2026-11-28
+
+**Kotlin unit tests (168) pass locally; UI compiled by CI. Not tested with real radios.**
+
+* **Remote admin** (Test → More options): for your own nodes that list this radio's public key as an admin key (Meshtastic
+  ≥ 2.5): *Read status* (firmware, hardware, role, preset, region, hop limit, TX power, position settings) and *Reboot…* with a
+  confirmation. Only get-config/metadata requests and reboot can be sent (enforced in `RadioClient.sendAdminRemote`);
+  PKI-encrypted; reads ≥ 60 s apart per node, reboots ≥ 10 min apart and only with the node's fresh session key.
+* **Temporary test preset** with automatic restore now also goes back to the radio's own preset when you press Disconnect,
+  and when you next connect if the radio was unplugged while still on the test preset. (Meshtastic stores every preset change
+  in the radio; there is no "RAM only" preset, so this is the closest equivalent.)
+* Remote preset changes over the mesh: deliberately not added (user decision).
+
+## Unreleased: Adaptive pings and community hardening, 2026-11-28
+
+**Kotlin unit tests (162) and Node script tests pass locally. UI compiled by CI only. Not tested with real radios; the new
+sheet script is not yet deployed.**
+
+* **Adaptive pings** (docs/ADAPTIVE_PINGS.md): *Adaptive (moving)* — a ping on entering each untested ≈37 m square, between
+  your min (≥ 15 s) and max depending on channel activity, backing off 30 s → 2 h when stopped or in tested squares; *Beacon* —
+  a fixed node every ≥ 60 s for ≤ 1 h, restartable by a "restart <PIN>" DM from its target only. Paused above 25 % channel use;
+  ≤ 3 % of any 10 minutes; ≤ 240 per hour.
+* Device B can answer direct messages with their last 5 characters (manual ACK for stock senders); off by default.
+* Community sheet script: formula-injection fix; rows whose position doesn't match their square or with future days are
+  refused; best-below-median and widely spread upload parts held for review; per-contributor/square/day weight cap; a
+  contributor far from the others' median held for review; other people's node ids published only as their last byte;
+  global daily row cap and sheet-full guard. One contributor still publishes a square. "Anonymous" → "pseudonymous".
+* Releases carry `SHA256SUMS.txt`; Connect warns when the factory Bluetooth PIN 123456 is in use; README notes the local
+  database is not encrypted.
+
+## Unreleased: Community sharing v2 — per-session contributions, receipts, review, 2026-11-27
+
+**Kotlin unit tests (149) and Node script tests pass locally; compiled by CI. Not verified against the live Google deployment.**
+
+* Sharing is per survey session with explicit consent: end-of-session summary prompt (Upload / Keep local only / Don't ask
+  again), Upload/Resume/Withdraw for older sessions (Settings → Data, History → Sessions), persistent per-destination status
+  (Not uploaded … Withdrawn) with date, accepted squares and receipts. Automatic upload is a separate permission, off by default.
+* Default destination = the project's sheet (built in); Custom or Off. Map download is independent of contributing; cached per
+  area, hourly refresh or manual Refresh, `since` version avoids re-downloading.
+* Session UUIDs (v4) for new sessions; older ids kept. Server-side key = hash of the UUID; stable batch ids; frozen parts;
+  duplicate-safe resume and cross-device import; script lock; size and rate limits; backoff 30 min → 24 h.
+* Multiple privacy zones (250/500/1000 m), required before the first contribution; optional coarse equipment categories.
+* Script schema 2: `contributions`, `reviews` tabs; invalid rows refused to `oddities` with original JSON; flagged rows kept
+  with original values and excluded from trusted statistics until reviewed; corrections recorded separately; withdrawal by
+  private token (hash only uploaded); public GET returns aggregates only. `setup()` keeps older-layout tabs aside.
+
+## Unreleased: Community sharing (Google Sheet), roomier phone Monitor, 2026-11-27
+
+**Unit tested (145 Kotlin tests + script tests in Node); compiled by CI; not yet run against a real Google Sheet.**
+
+* Opt-in anonymous sharing to a Google Sheet through `tools/community/Code.gs` (Apps Script web app). Rows: ~37 m square ×
+  day × preset × heard-from node with counts, SNR/RSSI medians and machine-readable flags; home privacy zone (250 m, on by
+  default); never simulated/imported/mock data or IDs of the user's own radios. Manual or automatic (30 min) upload with
+  watermark-based retry and duplicate-safe batches; oddity reports; combined squares as a map layer. See docs/COMMUNITY.md.
+* Phone Monitor: start panel closes itself once a radio is logging; tighter status card and chips; more rows visible.
+* Map cell size option 37 m (⅓ acre).
+
+## Unreleased: GPS accuracy, History tab, tidier Settings, 2026-11-27
+
+**Unit tested (142 local tests), compiled and rendered by CI; not yet checked on hardware.**
+
+* **Radio GPS accuracy:** the radio reports DOP/satellites only in its own position broadcasts (its NodeInfo carries none —
+  confirmed in firmware `TypeConversions::ConvertToPosition`), which with default settings come every 15 min to hours. Now the
+  last report is kept for 24 h (was 1 h) with its age shown, saved per radio so a restart doesn't lose it, and filled in by a
+  second connected radio that hears the broadcast over the air. The top bar says "Radio GPS ≈±8 m", "Radio GPS · 7 sats",
+  "Fixed position" or "accuracy pending" instead of "accuracy unknown". Recorded accuracy stays null until a real report exists.
+* **History tab:** one entry per local calendar day, named by date and the place mostly covered (offline GeoNames extract,
+  CC BY 4.0, `data/resources/places`), with time span, receptions, nodes, best SNR, distance, presets, radios. Opening a day shows
+  the map for that day only (all layers, filters and prediction comparison).
+* **Settings:** collapsible groups with a one-line summary each; only the active position source shows its explanation.
+* **Monitor details:** label/value lines (Radio, Channel, Frequency, Position, Logged, Airtime, Power).
+
+## Unreleased: Dark theme, phone-width layout, map crash fix, 2026-11-27
+
+**Compiled and rendered by CI (screens job, simulated data); not yet checked on a real phone.**
+
+* **Crash fix:** zooming the map could close the app ("maxWidth must be >= minWidth"): node labels near the right edge were drawn
+  with a negative width limit. Labels are now measured first and drawn only where they fit; any future drawing error in a map
+  layer is written to the event log and that layer skipped for the frame instead of closing the app.
+* **Dark theme by default**; Light and System in Settings → Appearance (stored). Text colours chosen for ≥ 4.5:1 contrast; SNR
+  badges pick black or white text by background.
+* **Phone-width layout below 600 dp:** top-bar chips wrap, idle radio chip hidden, Monitor shows a compact column set (time, from,
+  type, RSSI, SNR, hops) and a collapsible status card, wide tables scroll sideways instead of running off screen, map controls
+  regrouped (Layers menu, Filters dialog), legend and prediction summary collapsible.
+* **Prediction cells** with no reception are drawn as outlines (weak evidence).
+* **Sessions…** in Settings: list of recent sessions with per-session delete (active session refused).
+* CI **screens** job renders the real UI (phone/desktop, dark/light) with simulated data on every push.
+
+## Unreleased: Coverage prediction vs measurement, 2026-11-27
+
+**Implemented, unit tested (136 local tests); compiled by CI; not yet tried with a real Site Planner export.**
+
+* Map → **Prediction…**: import a Meshtastic Site Planner **GeoJSON** export (nested iso-bands, `dbm` property; other GeoJSON
+  polygons with `dbm`/`rssi`/`signal_dbm`/`value` work too). PNG/KML exports are refused with the reason (colours only).
+  Predictions are stored in the database (schema v8) and listed for show/hide/delete.
+* Choose the **transmitter** the prediction is for, from nodes heard directly (Meshtastic: exact node at zero hops; MeshCore:
+  key-prefix group). Only direct receptions are compared: relayed copies say nothing about that transmitter's own signal.
+* Per cell: predicted range [band, next band) vs median measured RSSI → agrees (± tolerance, default 6 dB), stronger, weaker,
+  heard where nothing was predicted, passed through predicted coverage without hearing it (labelled weak evidence), passed
+  through with neither. Cells with median SNR < −5 dB are outlined (RSSI there reads high).
+* Summary card with explicit denominators and the median difference; bands drawn on the map; cell details show predicted vs measured.
+
+## Unreleased: MeshCore listening and map layers, 2026-11-27
+
+**Implemented, unit tested (local `tools/verify-core.sh`, 132 tests); compiled by CI; not hardware tested.**
+
+* **MeshCore radios, listen-only.** USB serial: the app first sends a MeshCore DEVICE_QUERY (a Meshtastic radio ignores it) and only
+  continues with Meshtastic if no MeshCore reply comes within 2.5 s (waiting out ESP32 boot output). Windows Bluetooth: the helper
+  looks for the Meshtastic service, then the Nordic UART service MeshCore uses, and reports which it found. MeshCore radios get
+  APP_START, DEVICE_QUERY, GET_CONTACTS and GET_BATT_AND_STORAGE only (all local; enforced in `RadioClient.sendMc`); messages are
+  never synced, so they stay for the user's MeshCore app. Every received packet (PUSH_LOG_RX_DATA) is logged with SNR/RSSI, route,
+  payload type and path; contents are never decrypted.
+* **Protocol tag** on every session and reception (`protocol`), shown in the top bar, Monitor preset column ("MC 910.525/BW62.5/SF7")
+  and map cell details. Map "Both protocols / Meshtastic / MeshCore" selector; mixed views are labelled coverage-only.
+* **Heard from** (`heard_id`): the node each reception was heard from directly (MeshCore: last repeater in the flood path, or the
+  sender at zero hops; Meshtastic: the sender at zero hops, else the relay byte). Existing Meshtastic rows are back-filled.
+* **Known nodes**: positions from MeshCore contacts and adverts, and from the Meshtastic node database.
+* **Map layers**: Tile colours (on/off), Known nodes (▲ repeaters, ■ others, coloured once heard), Heard from (one colour per node;
+  with one node chosen, lines from each place it was heard to its advertised position), and a Nodes picker that filters tiles,
+  points and layers to chosen repeaters.
+* Tests and preset changes stay Meshtastic-only; the Test tab explains this for a MeshCore radio.
+* Schema v7, bundle and CSV carry `protocol` and `heard_id`.
+
+## Unreleased: Phase A (regression audit), 2026-11-27
+
+### Repository state vs. working copy
+| Item | Repo (`main` @ f97c4a8) | Working copy | Action |
+|---|---|---|---|
+| Bluetooth sync fix (`BleLink.kt`, `RadioClient.kt`, `ProtocolTest.kt`) | Uploaded to the **repo root** by mistake, so not compiled; the real files are unchanged | In place | Move into their folders, delete the root copies |
+| `.gitignore`, `.gitattributes` | Missing (the web uploader skips dot-files) | Present | Add |
+| CI hardening (`build.yml`: time limits, installer uploaded before smoke test) | Old version | New | Replace |
+| Windows crash log (`desktopApp/.../Main.kt`) | Missing | Present | Add |
+| Map clipping fix (`MapView.kt`) | Present | Present (plus a comment) | none |
+| Compile fixes from first CI runs (`TestScreen.kt`, `AndroidSqlDriver.kt`) | Present | Present | none |
+
+### Tests that actually ran (this phase)
+* Core tests, compiled with kotlinc 2.0.21 on Linux against a local test shim and real SQLite:
+  repo code **76/76 pass**; working copy **77/77 pass** (adds `stalledHandshakeIsRetriedThenFails`).
+* Not run here: Android unit tests, UI compilation, MSI packaging. These only run on GitHub Actions.
+
+### Status of the last build reports
+| Component | Compiled | Simulator tested | Hardware tested |
+|---|---|---|---|
+| core | Yes (local + GitHub Actions, 2026-11-25) | Yes (unit tests + CI self-test) | No |
+| Windows app + MSI | Yes (GitHub Actions run on b3e1993, reported green by user) | CI self-test PASS on Windows Server 2025 | Opens on user's Windows PC; no radio connected yet |
+| Android app + APK | Yes (GitHub Actions, reported green by user) | No | Installs and opens; BLE connects to a LilyGO T-Echo but stalls at "Syncing…" (unresolved) |
+| RAK4631 (target hardware) | — | — | Not tested |
+| Latest commit f97c4a8 | **Unknown**: the stray root files do not affect the build, but no result has been seen | | |
+
+### Known open defects
+1. Android BLE: stuck at "Syncing…" with a T-Echo. A fix exists in the working copy and is not yet in the repo. **Unverified.**
+2. Windows: no Bluetooth (USB serial and TCP only). Planned for Phase B.
+
+## Unreleased: Phase B (Windows Bluetooth LE), 2026-11-27
+
+**Approved approach:** our own small helper program (`meshsurvey-ble.exe`, MIT, C++/WinRT), which the desktop app
+runs as a child process and talks to over stdin/stdout. No new libraries; only Windows' built-in Bluetooth API.
+
+### Added
+* `desktopApp/native/windows-ble/meshsurvey-ble.cpp` + `build.ps1`: the helper. Scan (Meshtastic service UUID + already-paired
+  radios), PIN pairing, connect, FromNum notifications plus a 2 s poll fallback, read-until-empty, write-with-response, link-loss events.
+  Static C runtime, no console window, exits when the app does.
+* `core/src/jvmShared/.../radio/HelperBle.kt`: `BleHelperProcess`, `BleHelperScan`, `HelperBleLink` (a normal `RadioLink`, so the same
+  transmission rules apply as for USB/TCP/Android).
+* `desktopApp/.../WindowsBle.kt`: finds the bundled helper; clear reasons when unavailable (not Windows, adapter off/missing, helper missing).
+* Connect screen: radios found over Bluetooth on Windows, plus a **Bluetooth PIN** field (default 123456) shown only when needed.
+* Installed-app self-test: new `ble_helper` check (helper starts without extra runtimes and answers; CI runners have no adapter → "adapter none").
+* CI: builds the helper before packaging the MSI.
+* Tests: `HelperBleTest` (7 tests) against `tools/fake-ble-helper.py`, which tests the app side of the protocol only.
+
+### Also included (from Phase A)
+* Android BLE "Syncing…" fix: progress count, FromRadio polling, 3 config retries, connect retry on status 133 (`BleLink.kt`, `RadioClient.kt`), with test.
+* Windows crash log (`%USERPROFILE%\.meshsurvey\crash.log`), hardened CI workflow, `.gitignore`/`.gitattributes`.
+
+### Preserved
+USB serial, TCP, Android BLE, simulator, all safeguards. No defaults changed (Bluetooth is only used if you pick a Bluetooth radio).
+
+### Tests that actually ran
+* Core + protocol tests locally (kotlinc 2.0.21, Linux): **84/84 pass** (77 before + 7 new).
+* GitHub Actions run 46087213884 (commit after b84f256): **all jobs green**. The C++ helper compiled (first attempt failed: needed C++20,
+  fixed), the desktop and Android apps compiled, the MSI was built, and the installed app's self-test passed on Windows Server 2025, including
+  `ble_helper: helper runs; adapter none` (the runner has no Bluetooth adapter). Helper size 426 KB.
+* **Not yet tested:** Windows Bluetooth with a real adapter and radio; the Android sync fix on the T-Echo.
+
+### Unverified
+U-60 … U-64 (see UNVERIFIED.md); checks HV-60 … HV-63 added to HARDWARE_VALIDATION.md.
+
+### New dependencies
+None at runtime. At build time: MSVC + Windows SDK on the GitHub Windows runner (already present).
+
+## Unreleased: position sources (user request, 2026-11-27)
+* **Radio's own GPS** (Windows and Android): uses the position the connected radio reports about itself (its GPS, or a
+  fixed position set in the radio). Held while the radio is stationary; nothing is asserted while it moves; positions
+  blurred beyond ~100 m (e.g. default public-channel precision) and stored GPS positions more than 2 h old at connect
+  are refused. **Chosen automatically** when no other position source is active (the Windows base-station case);
+  Android keeps the phone GPS by default. New fix source `RADIO`.
+* **Windows location** (desktop, Windows): Windows' location service through the existing helper (satellite if the
+  PC has GPS, else Wi-Fi). IP-address/obfuscated positions and fixes older than 10 s are refused. New fix source `OS_LOCATION`.
+  Lets the Windows app go mobile (secondary use) without extra hardware; a USB NMEA GPS also still works.
+* Firmware basis checked in source: 2.7.26 `Router::sendLocal` loops locally sent broadcasts back to the phone;
+  `Default.h` smart-broadcast minimum 5 min, broadcast default 60 min. Master (2.8) adds `sendOurPositionToPhone` every 60 s.
+* Tests: `RadioGpsTest` (7) and `OsLocationTest` (1). Local core suite **92/92 pass**.
+* Unverified: U-65, U-66; hardware checks HV-64, HV-65.
+
+## Unreleased: spec round 5, steps 1–2 (audit; equipment profiles and position confidence), 2026-11-27
+
+### Step 1: audit
+Baseline: GitHub Actions run 46090544108 green (core-tests, android, windows incl. installed-app self-test). Local core suite 92/92.
+
+### Step 2: implemented
+* **Radio GPS without changing channel settings** (spec §15): firmware 2.7.26 source shows `want_config_id = 69420` (config only)
+  returns the radio's own NodeInfo with the full-precision position from its node database and no other nodes. While radio GPS is
+  the active source the app sends it once a minute (phone API only, no LoRa). Blurred over-the-air broadcasts are now ignored and
+  never replace a good position. Status says "assumed stationary" and shows how long ago the position was determined; each
+  observation stores `position_age_ms`. It never claims movement, only that "the position changed between reports".
+* **Confirm as fixed reference position**: copies the radio's current position into a user-confirmed fixed position (source
+  MANUAL), logged in the event log.
+* **Equipment profiles** (optional): all user-entered, unknown stays empty; one profile per session (changing it starts a new
+  session); radio-reported model/firmware/region/preset/configured TX power/frequency recorded per session, separately. Soft delete.
+  Included in export bundles (v2) and imported with their origin device.
+* **Measurement confidence** (derived, never alters data): Valid / Limited / Insufficient / Possibly misconfigured / Invalid for
+  aggregation, each with reasons; shown per reception in the map cell list and exported in CSV (`confidence`, `confidence_reasons`).
+* Schema v4 (see SCHEMA.md). CSV gains columns at the end (existing column order unchanged).
+
+### Tests that ran
+Local core suite (kotlinc, real SQLite incl. v4 migration): **102/102 pass**: new `EquipmentTest` (4), `ConfidenceTest` (4), 3 new radio GPS tests.
+UI compiled only on GitHub Actions: run 46093944819 **all jobs green** (core-tests, android, windows incl. installed-app self-test).
+
+### Deviations / not yet done
+* Sessions themselves are exported but not yet imported from other devices (needed for multi-device consolidation; step 4).
+* Transmit-power control (spec §7) is not started; only the configured value is read and recorded.
+
+## Unreleased: hardware-first round (T-Beam Supreme prep), 2026-11-27
+* Recorded first user hardware report: T-Echo on Windows over USB logs packets and supplies radio GPS (COMPATIBILITY.md, HARDWARE_VALIDATION.md).
+* ESP32 USB: checked against the official Python client: it opens the port with DTR/RTS asserted on Windows, which is
+  also jSerialComm's default, so no change to port handling. New: if the radio prints boot messages before answering
+  (many ESP32 boards restart when the port opens), the app re-requests its configuration 3 s after the output stops instead
+  of waiting 20 s. Test `radioThatRebootsOnPortOpenIsAskedAgainAfterBootOutput`. Core suite 103/103.
+* Windows signing: user chose to stay unsigned for now (options documented in WINDOWS_BUILD.md).
+
+## Unreleased: comparison + RF health engine (additional spec, step 1 of 4), 2026-11-27
+Order agreed with the user: engine → Windows Compare workspace (map, replay) → HTML reports → themes (with CI-rendered screenshots).
+Data path: files first (export/import), live sync later.
+* **Sessions import from other devices** (schema v5: `survey_session.origin_device`); crash recovery and session ending
+  only touch this device's own sessions.
+* **Paired comparison** (`PairCompare`): matches by sender + packet id; classes Both / Reference only / Mobile only /
+  Other receiver unavailable / Incompatible settings / Ambiguous; explicit denominators; positions only from recorded
+  track points within 10 s; clock offset estimate; receiver separation.
+* **Equipment comparison** (`EquipmentCompare`): same-sender, same-100 m-cell strata; medians, percentiles, IQR; dB
+  differences with deterministic 95% intervals; automatic limitations.
+* **RF health** (`Health`): solo, historical and paired rules with evidence, baseline, sample count, confidence,
+  alternatives, inspection and caveats. Rules documented in HEALTH_RULES.md.
+* Tests: `AnalysisTest` (11) + session import checks. Core suite 114/114.
+* Not yet: UI for any of this (next step), HTML report, themes.
+
+## Unreleased: several radios at once + radio GPS accuracy, 2026-11-27
+User reports recorded: T-Beam Supreme (!33601b74, ESP32-S3, firmware 2.7.15) on Windows over **USB** and **Bluetooth**
+(PIN from its screen): connects, logs, radio GPS used (accuracy unknown). See COMPATIBILITY.md.
+* **Multiple radios**: `Station` holds one `SurveyEngine` per connected radio; each logs as its own receiver (own
+  sessions, logging windows, preset, equipment profile), so radios on different presets survey side by side.
+  The station position (GPS / Windows location / fixed / one radio's GPS) applies to all. Only the first engine does
+  crash recovery, backup reconciliation and suspension records. Schema v6: logging windows per receiver.
+  UI: "Connect another", one chip per radio in the top bar (tap to view it), per-radio Disconnect, receiver filter on the map;
+  the same connection cannot be opened twice.
+* **Radio GPS accuracy**: the precise position comes from the radio's stored copy; the accuracy is estimated from the PDOP
+  and satellite count in the radio's latest position broadcast (default firmware flags send PDOP, not HDOP), used for up to 1 h.
+* Tests: `StationTest` (3), new radio GPS accuracy test. Core suite 119/119.
+* Not yet: a live two-radio comparison view (the engine exists: PairCompare/EquipmentCompare; the screen comes next).
+
+## Unreleased: base-station essentials, 2026-11-27
+Decisions (user): build base essentials → live two-radio comparison → seamless drive workflow → real-radio test session;
+Google Sheet + Apps Script for optional sharing (opt-in checkboxes, local saves kept, odd readings shared with a tag);
+simulation in its own database; ACK tests kept with a spam warning; base station: keep PC awake only.
+* **RX-only mode** (Settings switch + always-visible top-bar chip, remembered): blocks every app transmission on every radio,
+  enforced in `RadioClient.sendData` (lowest level), A/B controller and preset apply; turning it on stops running test sessions.
+  Restoring a radio's original configuration stays allowed. Firmware's own transmissions are explained as not the app's.
+* **App transmission counter** per radio with estimated airtime (top bar + Settings).
+* **Keep PC awake while logging** (Windows): helper `awake on|off` (SetThreadExecutionState), only while a radio is connected.
+* **Simulation isolated**: simulated radios write to `simulation.db`, never to the survey database; real exports report
+  `contains_simulated: false`.
+* Test screen: spam warning for active tests.
+* Tests: RxOnlyTest (2), SimulationIsolationTest (1). Core suite 122/122.

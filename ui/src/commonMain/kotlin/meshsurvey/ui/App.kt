@@ -1,0 +1,608 @@
+package meshsurvey.ui
+
+import meshsurvey.core.radio.MeshProtocol
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import meshsurvey.core.engine.SurveyEngine
+import meshsurvey.core.engine.Station
+import meshsurvey.core.proto.MeshEnums
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.size
+import meshsurvey.core.model.Fix
+import meshsurvey.core.model.FixSource
+import meshsurvey.core.model.Source
+import meshsurvey.core.radio.RadioState
+
+enum class Tab(val label: String) { SETUP("Setup"), MAP("Map"), MONITOR("Monitor"), HISTORY("History"), TEST("Test"), DUAL("Dual"), LAB("Lab") }
+
+/** UI-wide state that outlives tab switches. */
+class UiModel(val station: Station, val platform: PlatformServices, scope: CoroutineScope) {
+    /** The radio the screens currently show (each connected radio has its own engine). */
+    var engine by mutableStateOf(station.primary)
+    /** Which connection option each engine was connected with, to refuse connecting the same radio twice. */
+    val connectedOption = mutableStateMapOf<SurveyEngine, String>()
+    val tiles = TileLoader(platform, scope)
+    val map = MapState()
+    var mapFilter by mutableStateOf(MapFilter())
+    var bundleImportVersion by mutableStateOf(0)
+    var gpsOption by mutableStateOf<GpsOption?>(null)
+    var gpsStatus by mutableStateOf("GPS off")
+    var peerSendsTests by mutableStateOf(false)
+    var centeredOnce = false
+    /** Lets a screen switch tabs (e.g. the map's status pill opens Setup). */
+    var tabRequest by mutableStateOf<Tab?>(null)
+    /** Set by the test wizard: open the map's prediction import. */
+    var openPrediction by mutableStateOf(false)
+    /** Set by the test wizard: which automated session type the Device A controls show first. */
+    var wizardKind by mutableStateOf<meshsurvey.core.abtest.AdaptiveKind?>(null)
+    /** Set by the test wizard: show the side-by-side comparison even before a second radio is connected. */
+    var wizardRadios by mutableStateOf(false)
+    /** The current dual-radio run of each protocol pair, by protocol tag (score counts from its start). */
+    val dualRuns = androidx.compose.runtime.mutableStateMapOf<String, DualRun>()
+    var dualChecklistOpen by mutableStateOf(true)
+    /** A radio asking for its Bluetooth PIN during pairing (Windows). */
+    var pinRequest by mutableStateOf<PinRequest?>(null)
+    /** Settings group to show open when the Settings dialog opens (screen renders). */
+    var settingsFold: String? = null
+    /** Lab experiment runs (A / B segments) of this app session. */
+    val labSegments = androidx.compose.runtime.mutableStateListOf<meshsurvey.core.analysis.Lab.Segment>()
+    /** Dark by default; stored with the app's settings. */
+    var theme by mutableStateOf(station.store.getMeta("theme")?.let { t -> ThemeMode.entries.firstOrNull { it.name == t } } ?: ThemeMode.DARK)
+    fun updateTheme(t: ThemeMode) { theme = t; station.store.setMeta("theme", t.name) }
+    private val reportedDrawErrors = HashSet<String>()
+    /** Map drawing failures go to the event log once each (they are bugs to report, not to hide). */
+    fun reportDrawError(e: Throwable) {
+        val key = "${e::class.simpleName}: ${e.message}".take(200)
+        if (reportedDrawErrors.add(key)) engine.event("Map drawing error (layer skipped, please report): $key")
+    }
+
+    /** Parsed coverage predictions by stored id (parsing a large GeoJSON on every map refresh would be wasteful). */
+    private val predictionCache = HashMap<Long, meshsurvey.core.map.PredictionMap?>()
+    fun prediction(id: Long): meshsurvey.core.map.PredictionMap? = predictionCache.getOrPut(id) {
+        engine.store.predictionGeoJson(id)?.let { meshsurvey.core.map.PredictionMap.parse(it, "prediction").first }
+    }
+    fun forgetPrediction(id: Long) { predictionCache.remove(id) }
+
+    private val placesLazy by lazy { platform.loadPlaces() }
+
+    /** Community contributions (real data only: the station's real database, never the simulation database). */
+    val contributions by lazy { meshsurvey.core.community.Contributions(station.store, station.primary.appVersion) }
+    var communityStatus by mutableStateOf("")
+    /**
+     * The one observable copy of the community settings shared by every settings view (Settings → Community, the zone editor, the
+     * contribution dialog). Separate remembered copies used to overwrite each other's newer choices (audit COM-02), which could
+     * switch a sharing choice back on.
+     */
+    var shareSettings by mutableStateOf(contributions.settings); private set
+    fun updateShare(n: meshsurvey.core.community.ShareSettings) { contributions.update(n); shareSettings = n }
+    /** Manual community-map refresh requests (Legend → Refresh), and what the map last reported. */
+    var communityRefresh by mutableStateOf(0)
+    var communityRefreshSeen = 0
+    var communityMapInfo by mutableStateOf("")
+    /**
+     * App-wide offline mode (persisted): map tiles only from the cache or local files, and no community requests (map download,
+     * upload, withdrawal, report). Saved community squares and local data stay visible; radio connections are not affected.
+     */
+    var offlineMode by mutableStateOf(false); private set
+    fun updateOfflineMode(on: Boolean) {
+        offlineMode = on; contributions.offline = on
+        tiles.offlineOnly = on; tiles.clearMemory()
+    }
+    init {
+        offlineMode = contributions.offline
+        tiles.offlineOnly = offlineMode
+        // Fresh installs open the map with community coverage shown (view only; nothing is uploaded). Saved Off, Custom and legacy-sheet
+        // choices keep the layer off until the user turns it on, so an upgrade never starts contacting a server the user chose earlier.
+        val cs = contributions.settings
+        if (cs.destination == meshsurvey.core.community.Destination.COMMUNITY && cs.downloadMap) mapFilter = mapFilter.copy(showCommunity = true)
+    }
+    /** Session waiting for the end-of-session "contribute?" prompt. */
+    var promptSession by mutableStateOf<String?>(null)
+    fun localDay(ms: Long) = platform.formatDateTime(ms).take(10)
+    fun ownNodes(): Set<Long> = station.receivers.value.mapNotNull { it.radio.info.myNodeNum }.toSet()
+    /** Uploads or resumes one session; blocking network, so call from a background coroutine. */
+    fun uploadSession(id: String): String = contributions.upload(id, ::localDay, ownNodes(), station.clock.wallMs()) { u, b -> platform.httpPost(u, b) }
+        .also { m -> communityStatus = m; engine.event("Community: $m") }
+    /** Offline place names, loaded once on first use (call off the UI thread). */
+    fun places(): meshsurvey.core.history.Places? = placesLazy
+    /** The start panel stays open until a radio is connected and the user picked what to do. */
+    var startOpen by mutableStateOf(true)
+
+    fun startGps(opt: GpsOption, manual: Triple<Double, Double, Double?>? = null) {
+        platform.stopGps()
+        station.receivers.value.forEach { it.radioGps.stop() }
+        if (gpsOption?.id != opt.id) station.clearFix()       // nothing from the previous source is attached to new data (MET-11)
+        gpsOption = opt
+        // The station has one position; it applies to every connected radio. Radio GPS uses the selected radio's GPS
+        // (or the first radio that reports a position).
+        if (opt.id == RADIO_GPS_ID) {
+            val src = engine.takeIf { it.radioPosition.value != null } ?: station.receivers.value.firstOrNull { it.radioPosition.value != null } ?: engine
+            radioGpsEngine = src
+            src.radioGps.start({ station.onFix(it) }, { gpsStatus = (if (station.receivers.value.size > 1) "${src.radioLabel()}: " else "") + it })
+        } else platform.startGps(opt, manual, { station.onFix(it) }, { gpsStatus = it })
+    }
+
+    /** The radio whose GPS is the station position (when radio GPS is chosen). */
+    var radioGpsEngine: SurveyEngine? = null
+
+    fun stopGps() { platform.stopGps(); station.receivers.value.forEach { it.radioGps.stop() }; station.clearFix(); gpsOption = null; gpsStatus = "GPS off" }
+
+    /** Disconnects the selected radio; additional radios are removed, the first one stays as the empty slot. */
+    fun disconnectSelected() {
+        val e = engine
+        connectedOption.remove(e)
+        station.removeReceiver(e)
+        if (e !== station.primary) engine = station.receivers.value.lastOrNull { it.connectionWanted.value } ?: station.primary
+        // The station position came from this radio's GPS: don't keep logging without position (review FN-09). Another radio
+        // that reports a position takes over; otherwise position is off and the user sees it.
+        if (gpsOption?.id == RADIO_GPS_ID && radioGpsEngine === e) {
+            val other = station.receivers.value.firstOrNull { it !== e && it.radioPosition.value != null }
+            if (other != null) { radioGpsEngine = null; startGps(gpsOption!!) } else stopGps()
+        }
+    }
+}
+
+/**
+ * @param runTickLoop true when the UI owns the engine's 1 Hz tick (desktop). Android runs the
+ * tick from its Application/foreground service instead so logging survives the activity.
+ */
+@Composable
+fun MeshSurveyApp(station: Station, platform: PlatformServices, runTickLoop: Boolean, initialTab: Tab? = null,
+                  /** Community auto-upload loop (needs the user's standing permission too). Off only for screen renders. */
+                  allowAutoUpload: Boolean = true,
+                  initialSettings: Boolean = false, onModel: (UiModel) -> Unit = {}) {
+    val scope = rememberCoroutineScope()
+    val model = remember { UiModel(station, platform, scope).also(onModel) }
+    val engine = model.engine
+    // First screen: Setup until a radio is connected, then the map.
+    var tab by remember { mutableStateOf(initialTab ?: if (station.anyWanted()) Tab.MAP else Tab.SETUP) }
+    LaunchedEffect(model.tabRequest) { model.tabRequest?.let { tab = it; model.tabRequest = null } }
+    var showSettings by remember { mutableStateOf(initialSettings) }
+    // Bluetooth pairing asks for the PIN only when the radio wants one (Windows; Android shows its own dialog)
+    androidx.compose.runtime.DisposableEffect(platform) {
+        platform.setPinPrompt { radio, answer ->
+            val req = PinRequest(radio, answer)
+            model.pinRequest = req
+            val close: () -> Unit = { if (model.pinRequest === req) model.pinRequest = null }
+            close
+        }
+        onDispose { platform.setPinPrompt(null) }
+    }
+
+    // 1 Hz engine tick (heartbeats, test scheduling, ACK timeouts, simulator) on the UI thread.
+    if (runTickLoop) LaunchedEffect(Unit) {
+        while (true) { delay(1000); station.tick() }
+    }
+
+    // Background logging stays on while any radio is connected; radio GPS is picked up from whichever radio reports a position.
+    LaunchedEffect(Unit) {
+        var last: Boolean? = null
+        while (true) {
+            val any = station.anyWanted()
+            if (any != last) { platform.onSurveyActive(any); last = any }
+            if (model.gpsOption == null && station.receivers.value.any { it.radioPosition.value != null }) model.startGps(RADIO_GPS_OPTION)
+            delay(1000)
+        }
+    }
+    LaunchedEffect(Unit) { if (model.gpsOption == null) platform.defaultGps()?.let { model.startGps(it) } }
+    // End of a real session: offer to contribute it (only if the user wants to be asked and it has not been decided).
+    val receiversNow by station.receivers.collectAsState()
+    receiversNow.filter { !station.isSimulated(it) }.forEach { e ->
+        val ended by e.lastEndedSession.collectAsState()
+        LaunchedEffect(ended) {
+            val id = ended ?: return@LaunchedEffect
+            val c = model.contributions
+            if (c.settings.destination != meshsurvey.core.community.Destination.OFF && c.settings.promptAfterSession && !c.settings.autoUploadActive &&
+                c.status(id) == null && model.promptSession == null) model.promptSession = id
+        }
+    }
+    // Auto-upload (only when the user gave the standing permission in Settings), off the UI thread. Independent of who
+    // ticks the engine: on Android a service ticks it, and this loop used to never start there (audit GUI-04).
+    // Manual-only in this version (ShareSettings.AUTOMATIC_UPLOADS_ENABLED = false): the loop is not started at all, so neither an
+    // earlier standing permission nor a scheduled retry can post in the background.
+    if (allowAutoUpload && meshsurvey.core.community.ShareSettings.AUTOMATIC_UPLOADS_ENABLED) LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            // only with the user's standing permission; one session per minute at most, failed ones wait for their retry time
+            model.contributions.autoCandidates(station.clock.wallMs()).firstOrNull()?.let { id ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { model.uploadSession(id) }
+            }
+        }
+    }
+    // No position source chosen (typical for a Windows base station) and the radio knows where it is:
+    // use the radio's own position automatically. Android keeps the phone GPS, which suits driving.
+
+    val systemDark = isSystemInDarkTheme()
+    val appDark = when (model.theme) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> systemDark }
+    LaunchedEffect(appDark) { platform.setDarkSystemBars(appDark) }
+    MeshSurveyTheme(model.theme, systemDark) {
+        // tapping anywhere outside a text field closes the on-screen keyboard (taps on buttons etc. still go to them)
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        Surface(Modifier.fillMaxSize().pointerInput(Unit) {
+            detectTapGestures(onTap = { focus.clearFocus() }) }) {
+          // stay clear of the status bar, navigation/gesture bar, display cutout and on-screen keyboard (zero on desktop)
+          BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)) {
+           // Phone-width layout below 600 dp (Android phones, narrow desktop windows): fewer labels, panels collapsed.
+           CompositionLocalProvider(LocalCompact provides (maxWidth < 600.dp), LocalPlatform provides platform) {
+            Column(Modifier.fillMaxSize()) {
+                // The map gets the whole screen: its status shows as a small pill on the map instead of the top bar.
+                if (tab != Tab.MAP) TopBar(model, onSettings = { showSettings = true })
+                else if (stoppableRunning(model)) Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) { TopStop(model) }
+                PresetBanner(model)
+                BackgroundNotice(platform)
+                SilenceNotice(model)
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when (tab) {
+                        Tab.SETUP -> SetupScreen(model, onSettings = { showSettings = true }) { t, role ->
+                            role?.let { engine.ab.setRole(it) }
+                            tab = t
+                        }
+                        Tab.MAP -> MapScreen(model)
+                        Tab.MONITOR -> MonitorScreen(model)
+                        Tab.HISTORY -> HistoryScreen(model)
+                        Tab.TEST -> TestScreen(model)
+                        Tab.LAB -> LabScreen(model)
+                        Tab.DUAL -> DualScreen(model)
+                    }
+                }
+                // The Dual tab appears while two or more radios are ready (and stays while it is open)
+                val allRx by station.receivers.collectAsState()
+                val readyCount = allRx.count { it.radioStatus.collectAsState().value.state == RadioState.READY }
+                NavigationBar {
+                    val shown = Tab.entries.filter { it != Tab.DUAL || readyCount >= 2 || tab == Tab.DUAL }
+                    // seven tabs on a phone: labels stay on one line (they used to wrap mid-word)
+                    val labelSize = if (shown.size >= 7 && LocalCompact.current) 10.sp else androidx.compose.ui.unit.TextUnit.Unspecified
+                    shown.forEach { t ->
+                        NavigationBarItem(selected = tab == t, onClick = { tab = t },
+                            icon = { TabIcon(t) }, label = { Text(t.label, maxLines = 1, softWrap = false, fontSize = labelSize) })
+                    }
+                }
+            }
+            if (showSettings) SettingsDialog(model) { showSettings = false }
+            model.pinRequest?.let { req -> PinDialog(req) { model.pinRequest = null } }
+            model.promptSession?.let { id -> ContributionDialog(model, id, afterSession = true) { model.promptSession = null } }
+           }
+          }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TopBar(model: UiModel, onSettings: () -> Unit) {
+    val engine = model.engine
+    val radio by engine.radioStatus.collectAsState()
+    val fix by engine.fix.collectAsState()
+    val simulated = engine.source() == Source.SIMULATED || fix?.source == FixSource.SIMULATED
+    val pal = LocalPalette.current
+    val compact = LocalCompact.current
+    Row(Modifier.fillMaxWidth().background(pal.bar).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Status chips wrap onto a second line in narrow windows instead of running off the screen.
+        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // First in the bar (and in the chip row on narrow screens), from every tab, only while something can be stopped.
+            TopStop(model, Modifier.align(Alignment.CenterVertically))
+            if (!compact) Text("MeshSurvey ${engine.edition.name.lowercase().replaceFirstChar { it.uppercase() }}", color = pal.onBar,
+                fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.align(Alignment.CenterVertically))
+            val receivers = activeReceivers(model)
+            val pm1 by engine.radioMetrics.collectAsState()
+            if (receivers.size <= 1) Chip(radioLabel(radio.state) + (if (radio.info.protocol == MeshProtocol.MESHCORE) " · MeshCore" else ""), radioColor(radio.state), pm1)
+            else receivers.forEach { e ->
+                val st by e.radioStatus.collectAsState()
+                val pm by e.radioMetrics.collectAsState()
+                // one chip per radio; ▸ marks the one shown in the screens below; tap to switch
+                Row(Modifier.background(radioColor(st.state), RoundedCornerShape(10.dp)).clickable { model.engine = e }
+                    .padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text((if (e === engine) "▸ " else "") + "${e.radioLabel()} · ${radioLabel(st.state)}", color = Color.White, fontSize = 12.sp, maxLines = 1)
+                    BatteryBadge(pm, Color.White)
+                }
+            }
+            Chip(gpsLabel(fix, engine, model), if (fix != null) ChipColors.good else ChipColors.idle)
+            if (simulated) Chip("SIMULATED", ChipColors.alarm)
+            val rxOnly by model.station.shared.rxOnly.collectAsState()
+            // Always visible: whether this app may transmit. Tap to change (with an explanation in Settings).
+            val expTx by model.station.shared.experimentalTx.collectAsState()
+            var confirmTx by remember { mutableStateOf(false) }
+            // Turning RX-only ON is immediate (safe); turning it OFF asks first (review TX-06). Experimental TX shows on the chip.
+            Text((if (rxOnly) "RX-only" else if (compact) "TX on" else "TX allowed") + (if (!rxOnly && expTx) " · exp" else ""), color = Color.White,
+                fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                modifier = Modifier.background(if (rxOnly) ChipColors.good else ChipColors.busy, RoundedCornerShape(10.dp))
+                    .clickable { if (rxOnly) confirmTx = true else model.station.setRxOnly(true) }.padding(horizontal = 8.dp, vertical = 2.dp))
+            if (confirmTx) androidx.compose.material3.AlertDialog(onDismissRequest = { confirmTx = false },
+                title = { Text("Allow transmissions?") },
+                text = { Text("The app may then send tests you start (and, if switched on in the Lab tab, experimental pings and answers). " +
+                    "Passive logging never transmits.") },
+                confirmButton = { TextButton(onClick = { model.station.setRxOnly(false); confirmTx = false }) { Text("Allow") } },
+                dismissButton = { TextButton(onClick = { confirmTx = false }) { Text("Keep RX-only") } })
+            val tx by engine.appTx.collectAsState()
+            if (tx.count > 0) Chip("App sent ${tx.count}", ChipColors.busy)
+        }
+        // compact, so the bar is only as tall as its chips
+        Text(if (compact) "⚙" else "Settings", color = pal.onBar, fontSize = if (compact) 20.sp else 14.sp,
+            modifier = Modifier.clickable(onClick = onSettings).padding(horizontal = 8.dp, vertical = 2.dp))
+    }
+}
+
+/**
+ * The always-reachable Stop: shown only while a Dual comparison runs or this app is sending (test sessions, beacon restart,
+ * DM answers). It freezes every Dual run and stops all of this app's transmissions on every radio (as STOP NOW).
+ */
+@Composable
+fun TopStop(model: UiModel, modifier: Modifier = Modifier) {
+    if (!stoppableRunning(model)) return
+    StopButton("Stop", modifier.height(30.dp), compact = true) { stopDualAndTransmissions(model, model.dualRuns.values.toList()) }
+}
+
+@Composable
+fun Chip(text: String, color: Color, battery: meshsurvey.core.radio.RadioMetrics? = null) {
+    val c = LocalCompact.current
+    Row(Modifier.background(color, RoundedCornerShape(10.dp)).padding(horizontal = if (c) 6.dp else 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(text, color = Color.White, fontSize = if (c) 11.sp else 12.sp, maxLines = 1)
+        BatteryBadge(battery, Color.White, if (c) 11.sp else 12.sp)
+    }
+}
+
+fun radioLabel(s: RadioState) = when (s) {
+    RadioState.DISCONNECTED -> "No radio"
+    RadioState.CONNECTING -> "Connecting…"
+    RadioState.DOWNLOADING_CONFIG -> "Syncing…"
+    RadioState.READY -> "Logging"
+    RadioState.FAILED -> "Radio error"
+}
+
+fun radioColor(s: RadioState) = when (s) {
+    RadioState.READY -> ChipColors.good
+    RadioState.FAILED -> ChipColors.bad
+    RadioState.DISCONNECTED -> ChipColors.idle
+    else -> ChipColors.busy
+}
+
+fun gpsLabel(fix: Fix?, engine: SurveyEngine, model: UiModel? = null): String {
+    fix ?: return "No GPS"
+    val age = (engine.logger.fixAgeMs(fix) ?: 0) / 1000
+    if (age > 10) return "GPS stale ${age}s"
+    return when (fix.source) {
+        // A stationary radio's GPS: accuracy comes only with its position broadcasts, so say what is known instead of "unknown".
+        FixSource.RADIO -> {
+            val g = (model?.radioGpsEngine ?: engine).radioGps
+            "Radio GPS " + (g.shortAccuracy ?: fix.accuracyM?.let { "±${it.toInt()} m" } ?: g.satellites?.let { "· $it sats" } ?: "· accuracy pending")
+        }
+        FixSource.MANUAL -> "Fixed position" + (fix.accuracyM?.let { " ±${it.toInt()} m" } ?: "")
+        else -> "GPS " + (fix.accuracyM?.let { "±${it.toInt()} m" } ?: "accuracy not reported")
+    }
+}
+
+/** Always visible while a temporary preset change is open, until the radio is confirmed back on its original config. */
+@Composable
+fun PresetBanner(model: UiModel) {
+    val engine = model.engine
+    val change by engine.presetChange.collectAsState()
+    val radio by engine.radioStatus.collectAsState()
+    val c = change ?: return
+    var msg by remember { mutableStateOf<String?>(null) }
+    val thisRadio = radio.info.myNodeNum == c.nodeNum
+    val pal = LocalPalette.current
+    Row(Modifier.fillMaxWidth().background(pal.banner).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Temporary test preset ${c.targetPreset} (normally ${c.originalPreset ?: "?"}) on ${meshsurvey.core.proto.MeshEnums.nodeId(c.nodeNum)}: " +
+            c.status.name.lowercase().replace('_', ' ') + (c.note?.let { " — $it" } ?: "") + (msg?.let { " · $it" } ?: ""),
+            fontSize = 13.sp, color = pal.onBanner, modifier = Modifier.weight(1f))
+        if (thisRadio && radio.state == RadioState.READY && c.status != meshsurvey.core.model.PresetChangeStatus.RESTORING)
+            TextButton(onClick = { msg = engine.presets.restore() ?: "restore sent" }) { Text("Restore original now") }
+        else if (!thisRadio) Text("Connect that radio to restore", fontSize = 12.sp, color = pal.onBanner)
+    }
+}
+
+/** Short name for a radio in chips and labels: its node id, or its connection while unknown. */
+fun SurveyEngine.radioLabel(): String =
+    if (radio.info.protocol == MeshProtocol.MESHCORE) (radio.info.nodeName?.take(14) ?: "MeshCore") + " (MC)"
+    else radio.info.myNodeNum?.let { n -> store.nodeNames()[n]?.shortName?.takeIf { it.isNotBlank() } ?: MeshEnums.nodeId(n) } ?: "radio"
+
+/** " · 87 %", " · ⚡" (external power), " · 4.05 V" (MeshCore reports voltage only), or "". */
+fun batteryShort(m: meshsurvey.core.radio.RadioMetrics?): String = when {
+    m == null -> ""
+    m.batteryLevel != null -> if (m.batteryLevel!! > 100) " · ⚡" else " · ${m.batteryLevel} %"
+    m.voltage != null && m.voltage!! > 0 -> " · ${fmt(m.voltage!!, 2)} V"
+    else -> ""
+}
+
+/** Radios in use (connected or reconnecting). The always-present first engine is left out while it has no radio. */
+@Composable
+fun activeReceivers(model: UiModel): List<SurveyEngine> {
+    val all by model.station.receivers.collectAsState()
+    return all.filter { it.connectionWanted.collectAsState().value || it.radioStatus.collectAsState().value.state != RadioState.DISCONNECTED }
+}
+
+/** True in phone-width layouts (below 600 dp). */
+val LocalCompact = staticCompositionLocalOf { false }
+
+/** Simple line icons for the bottom tabs (drawn, so no icon library is needed). Uses the current content colour. */
+@Composable
+private fun TabIcon(t: Tab) {
+    val c = androidx.compose.material3.LocalContentColor.current
+    androidx.compose.foundation.Canvas(Modifier.size(22.dp)) {
+        val w = size.width; val h = size.height; val sw = w * 0.09f
+        fun line(x0: Float, y0: Float, x1: Float, y1: Float) = drawLine(c, androidx.compose.ui.geometry.Offset(x0 * w, y0 * h),
+            androidx.compose.ui.geometry.Offset(x1 * w, y1 * h), strokeWidth = sw, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = sw)
+        when (t) {
+            Tab.SETUP -> { // three sliders
+                listOf(0.25f, 0.5f, 0.75f).forEachIndexed { i, y ->
+                    line(0.1f, y, 0.9f, y)
+                    drawCircle(c, w * 0.1f, androidx.compose.ui.geometry.Offset(w * listOf(0.3f, 0.68f, 0.45f)[i], h * y))
+                }
+            }
+            Tab.MAP -> { // folded map
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(0.08f * w, 0.22f * h); lineTo(0.36f * w, 0.1f * h); lineTo(0.64f * w, 0.22f * h); lineTo(0.92f * w, 0.1f * h)
+                    lineTo(0.92f * w, 0.78f * h); lineTo(0.64f * w, 0.9f * h); lineTo(0.36f * w, 0.78f * h); lineTo(0.08f * w, 0.9f * h); close()
+                }
+                drawPath(p, c, style = stroke); line(0.36f, 0.1f, 0.36f, 0.78f); line(0.64f, 0.22f, 0.64f, 0.9f)
+            }
+            Tab.MONITOR -> listOf(0.35f, 0.6f, 0.45f, 0.8f).forEachIndexed { i, v -> val x = 0.17f + i * 0.22f; line(x, 0.9f, x, 0.9f - v) }
+            Tab.HISTORY -> { drawCircle(c, w * 0.4f, center, style = stroke); line(0.5f, 0.5f, 0.5f, 0.24f); line(0.5f, 0.5f, 0.7f, 0.6f) }
+            Tab.LAB -> { // flask
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(0.38f * w, 0.1f * h); lineTo(0.38f * w, 0.42f * h); lineTo(0.14f * w, 0.88f * h); lineTo(0.86f * w, 0.88f * h)
+                    lineTo(0.62f * w, 0.42f * h); lineTo(0.62f * w, 0.1f * h)
+                }
+                drawPath(p, c, style = stroke); line(0.3f, 0.1f, 0.7f, 0.1f); line(0.25f, 0.66f, 0.75f, 0.66f)
+            }
+            Tab.DUAL -> { // two masts
+                for (x in listOf(0.28f, 0.72f)) { line(x, 0.9f, x, 0.25f); drawCircle(c, w * 0.07f, androidx.compose.ui.geometry.Offset(x * w, 0.2f * h)) }
+                line(0.12f, 0.9f, 0.88f, 0.9f)
+            }
+            Tab.TEST -> {
+                drawCircle(c, w * 0.08f, center)
+                for (r in listOf(0.24f, 0.4f)) {
+                    drawArc(c, -40f, 80f, false, androidx.compose.ui.geometry.Offset(w * (0.5f - r), h * (0.5f - r)),
+                        androidx.compose.ui.geometry.Size(w * 2 * r, h * 2 * r), style = stroke)
+                    drawArc(c, 140f, 80f, false, androidx.compose.ui.geometry.Offset(w * (0.5f - r), h * (0.5f - r)),
+                        androidx.compose.ui.geometry.Size(w * 2 * r, h * 2 * r), style = stroke)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The radio's battery as a small battery icon (fill = level) plus the value, so "31 %" doesn't read as a progress figure.
+ * External power shows a full battery with a plug mark; voltage-only radios show the voltage.
+ */
+@Composable
+fun BatteryBadge(m: meshsurvey.core.radio.RadioMetrics?, color: Color, textSize: androidx.compose.ui.unit.TextUnit = 12.sp) {
+    val lvl = m?.batteryLevel
+    val volts = m?.voltage?.takeIf { it > 0 }
+    if (lvl == null && volts == null) return
+    val external = lvl != null && lvl > 100
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp)) {
+        androidx.compose.foundation.Canvas(Modifier.size(width = 17.dp, height = 9.dp)) {
+            val bodyW = size.width * 0.86f; val sw = size.height * 0.14f
+            drawRect(color, topLeft = androidx.compose.ui.geometry.Offset(sw / 2, sw / 2),
+                size = androidx.compose.ui.geometry.Size(bodyW - sw, size.height - sw), style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
+            drawRect(color, topLeft = androidx.compose.ui.geometry.Offset(bodyW, size.height * 0.3f),
+                size = androidx.compose.ui.geometry.Size(size.width - bodyW, size.height * 0.4f))
+            val frac = when { external -> 1f; lvl != null -> (lvl / 100f).coerceIn(0f, 1f); else -> 0.5f }
+            val inset = sw * 1.6f
+            if (frac > 0f) drawRect(if (!external && lvl != null && lvl <= 15) Color(0xFFFF8A80) else color,
+                topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                size = androidx.compose.ui.geometry.Size((bodyW - 2 * inset) * frac, size.height - 2 * inset))
+        }
+        Text(" " + when { external -> "ext"; lvl != null -> "$lvl %"; else -> "${fmt(volts!!, 2)} V" }, color = color, fontSize = textSize, maxLines = 1)
+    }
+}
+
+/** Text form for places that can't hold the icon (one-line chips listing several radios). */
+fun batteryLabel(m: meshsurvey.core.radio.RadioMetrics?): String = when {
+    m == null -> ""
+    m.batteryLevel != null -> if (m.batteryLevel!! > 100) " · battery: external power" else " · battery ${m.batteryLevel} %"
+    m.voltage != null && m.voltage!! > 0 -> " · battery ${fmt(m.voltage!!, 2)} V"
+    else -> ""
+}
+
+class PinRequest(val radio: String, val answer: (String?) -> Unit)
+
+/** "Enter the PIN shown on the radio's screen" during Bluetooth pairing. Answers exactly once. */
+@Composable
+private fun PinDialog(req: PinRequest, close: () -> Unit) {
+    var pin by remember(req) { mutableStateOf("") }
+    var answered by remember(req) { mutableStateOf(false) }
+    fun answer(v: String?) { if (!answered) { answered = true; req.answer(v) }; close() }
+    androidx.compose.material3.AlertDialog(onDismissRequest = { answer(null) },
+        title = { Text("Bluetooth PIN for ${req.radio}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Enter the PIN the radio shows on its screen now. Radios set to a random PIN show a new one for each pairing " +
+                    "attempt; radios without a screen usually use 123456 unless changed.", fontSize = 12.sp)
+                androidx.compose.material3.OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(6) }, label = { Text("PIN") },
+                    singleLine = true, keyboardOptions = DoneKeyboard, keyboardActions = doneActions())
+                Text("Pairing waits about a minute for this.", fontSize = 11.sp, color = Pal.muted)
+            }
+        },
+        confirmButton = { androidx.compose.material3.Button(enabled = pin.length >= 4, onClick = { answer(pin) }) { Text("Pair") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { answer(null) }) { Text("Cancel") } })
+}
+
+/**
+ * A connected radio that has heard nothing for [SILENCE_MS] usually means a loose antenna, a wrong preset or channel, or a
+ * stalled link; a quiet mesh is also possible. Shown, never acted on.
+ */
+@Composable
+private fun SilenceNotice(model: UiModel) {
+    val e = model.engine
+    val st by e.radioStatus.collectAsState()
+    val recent by e.recent.collectAsState()
+    var now by remember { mutableStateOf(e.clock.wallMs()) }
+    val readySince = remember(e, st.state) { if (st.state == RadioState.READY) e.clock.wallMs() else null }
+    LaunchedEffect(e) { while (true) { delay(30_000); now = e.clock.wallMs() } }
+    val since = readySince ?: return
+    val last = maxOf(since, recent.firstOrNull()?.rxMs ?: 0L)
+    val quiet = now - last
+    if (quiet < SILENCE_MS) return
+    Text("Nothing heard for ${quiet / 60_000} min on ${e.radioLabel()}. Check the antenna, that the radio is on the mesh's preset and channel, " +
+        "and the connection. A quiet mesh is also possible.", fontSize = 12.sp, color = Pal.warn,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp))
+}
+
+const val SILENCE_MS = 10 * 60_000L
+
+/**
+ * Android: background logging failed to start or runs without positions (audit IND-02). Shown on every tab, because the
+ * failure only shows up later, when the screen locks.
+ */
+@Composable
+private fun BackgroundNotice(platform: PlatformServices) {
+    val st by platform.backgroundStatus.collectAsState()
+    if (!st.isProblem) return
+    var msg by remember { mutableStateOf<String?>(null) }
+    val pal = LocalPalette.current
+    Row(Modifier.fillMaxWidth().background(pal.banner).padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(st.summary + (msg?.let { " · $it" } ?: ""), fontSize = 12.sp, color = pal.onBanner, modifier = Modifier.weight(1f))
+        if (st is meshsurvey.core.background.BackgroundStatus.Failed) TextButton(onClick = { msg = null; platform.retryBackground() }) { Text("Retry") }
+        TextButton(onClick = { if (!platform.openAppSettings()) msg = "Open the app's settings from Android Settings → Apps" }) { Text("App settings") }
+    }
+}
