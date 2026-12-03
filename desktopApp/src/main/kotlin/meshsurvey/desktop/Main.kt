@@ -35,7 +35,7 @@ fun main(args: Array<String>) {
     // Bench checks of USB-connected radios for the hardware validation list (see Bench.kt and docs/HARDWARE_SESSION.md)
     if ("--bench" in args) exitProcess(Bench.run(args.toList()))
 
-    val home = File(System.getProperty("meshsurvey.home") ?: (System.getProperty("user.home") + File.separator + ".meshsurvey")).apply { mkdirs() }
+    val home = File(System.getProperty("meshsurvey.home") ?: (System.getProperty("user.home") + File.separator + ".meshsurvey-ultralite")).apply { mkdirs() }
     // The Windows launcher has no console, so write any crash to a file the user can send us.
     val crashLog = File(home, "crash.log")
     fun logCrash(where: String, e: Throwable) = runCatching {
@@ -46,12 +46,12 @@ fun main(args: Array<String>) {
     // survey that another running copy is still recording as interrupted (audit IND-01).
     when (val lock = DataDirLock.tryAcquire(home)) {
         is DataDirLock.Result.Acquired -> HeldLock.lock = lock.lock
-        is DataDirLock.Result.Busy -> refuseLaunch(home, "MeshSurvey is already running",
-            "MeshSurvey is already open on this computer, using the data folder\n${lock.dir}\n\n" +
+        is DataDirLock.Result.Busy -> refuseLaunch(home, "MeshSurvey Ultra Lite is already running",
+            "MeshSurvey Ultra Lite (or MeshSurvey) is already open on this computer, using the data folder\n${lock.dir}\n\n" +
                 "Only one copy can use that folder at a time, so recordings stay intact. Switch to the open window " +
-                "(check the taskbar), or close it first and then start MeshSurvey again.")
-        is DataDirLock.Result.Failed -> refuseLaunch(home, "MeshSurvey cannot start",
-            "MeshSurvey could not lock its data folder\n${lock.dir}\n(${lock.reason}).\n\n" +
+                "(check the taskbar), or close it first and then start MeshSurvey Ultra Lite again.")
+        is DataDirLock.Result.Failed -> refuseLaunch(home, "MeshSurvey Ultra Lite cannot start",
+            "MeshSurvey Ultra Lite could not lock its data folder\n${lock.dir}\n(${lock.reason}).\n\n" +
                 "To protect your recordings it will not open the database without that lock. Check that the folder " +
                 "is on a local drive you can write to.")
     }
@@ -96,7 +96,7 @@ private fun runApp(home: File) {
             exitApplication()
         }
         Window(onCloseRequest = { station.receivers.value.forEach { it.disconnect() }; platform.stopGps(); closing = true },
-            title = "MeshSurvey Lite — Meshtastic RF survey", state = windowState, icon = appIcon) {
+            title = "MeshSurvey Ultra Lite — Meshtastic wardriving", state = windowState, icon = appIcon) {
             // No unattended transmission: a minimised window stops any automated test session.
             LaunchedEffect(windowState.isMinimized) { if (windowState.isMinimized) station.onAppBackground() else station.onAppForeground() }
             MeshSurveyApp(station, platform, runTickLoop = true)

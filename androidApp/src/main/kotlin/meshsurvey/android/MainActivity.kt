@@ -174,7 +174,7 @@ class SurveyService : Service() {
         nm.createNotificationChannel(NotificationChannel("survey", "Passive logging", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(this, "survey")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle("MeshSurvey is logging receptions")
+            .setContentTitle("MeshSurvey Ultra Lite is logging receptions")
             .setContentText(if (location) "Passive logging continues with the screen locked. Disconnect in the app to stop."
                 else "Logging continues with the screen locked, without phone positions. Disconnect in the app to stop.")
             .setOngoing(true)
@@ -193,7 +193,7 @@ class SurveyService : Service() {
         }
         if (wakeLock == null) {
             wakeLock = getSystemService(android.os.PowerManager::class.java)
-                .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "MeshSurvey:logging").apply { setReferenceCounted(false); acquire() }
+                .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "MeshSurveyUltraLite:logging").apply { setReferenceCounted(false); acquire() }
         }
         platform.onServiceStarted(token, location)
         return START_NOT_STICKY

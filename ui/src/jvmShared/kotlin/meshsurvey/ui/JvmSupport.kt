@@ -92,7 +92,7 @@ object Http {
         for (attempt in 0 until 5) {
             val c = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
                 instanceFollowRedirects = false; connectTimeout = 15_000; readTimeout = 30_000; requestMethod = m
-                setRequestProperty("User-Agent", "MeshSurvey (community sharing)")
+                setRequestProperty("User-Agent", "MeshSurvey Ultra Lite (community sharing)")
                 if (b != null) { doOutput = true; setRequestProperty("Content-Type", "application/json") }
             }
             try {

@@ -324,7 +324,7 @@ private fun TopBar(model: UiModel, onSettings: () -> Unit) {
         FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // First in the bar (and in the chip row on narrow screens), from every tab, only while something can be stopped.
             TopStop(model, Modifier.align(Alignment.CenterVertically))
-            if (!compact) Text("MeshSurvey ${engine.edition.name.lowercase().replaceFirstChar { it.uppercase() }}", color = pal.onBar,
+            if (!compact) Text("MeshSurvey Ultra Lite", color = pal.onBar,
                 fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.align(Alignment.CenterVertically))
             val receivers = activeReceivers(model)
             val pm1 by engine.radioMetrics.collectAsState()

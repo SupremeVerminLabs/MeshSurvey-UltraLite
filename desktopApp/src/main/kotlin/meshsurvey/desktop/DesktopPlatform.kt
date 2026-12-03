@@ -37,7 +37,7 @@ private val post: (Runnable) -> Unit = { SwingUtilities.invokeLater(it) }
 
 class DesktopPlatform(private val home: File, private val engine: SurveyEngine) : PlatformServices {
     override val platformName = "Desktop (${System.getProperty("os.name")})"
-    private val tiles = TileDiskCache(File(home, "tiles"), "MeshSurvey/$APP_VERSION (Meshtastic RF survey tool)") { openMbtiles(it) }
+    private val tiles = TileDiskCache(File(home, "tiles"), "MeshSurveyUltraLite/$APP_VERSION (Meshtastic RF survey tool)") { openMbtiles(it) }
     private val simGps = SimGps(engine.clock, post)
     private var nmea: NmeaGps? = null
 

@@ -31,21 +31,21 @@ compose.desktop {
             // resources/windows/meshsurvey-ble.exe (Windows Bluetooth helper) is built by CI from native/windows-ble
             // before packaging. Without it the app still works; Bluetooth is then reported as unavailable.
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
-            packageName = "MeshSurvey"
+            packageName = "MeshSurveyUltraLite"
             packageVersion = appVersion
-            description = "Passive RF survey and A/B link testing for Meshtastic"
-            vendor = "MeshSurvey contributors"
+            description = "Meshtastic wardriving and coverage maps (Ultra Lite)"
+            vendor = "SupremeVerminLabs"
             // Bundle the whole Java runtime: end users install nothing else, and no module can be missing.
             includeAllModules = true
             windows {
                 perUserInstall = true      // no administrator rights needed
                 menu = true
-                menuGroup = "MeshSurvey"
+                menuGroup = "MeshSurvey Ultra Lite"
                 iconFile.set(project.file("icons/meshsurvey.ico"))
                 shortcut = true
                 dirChooser = false
-                // Fixed upgrade code: a newer MSI replaces the older install instead of installing side by side.
-                upgradeUuid = "6f1d1c2e-4b7a-4f5e-9a51-3c2b9d0e7a41"
+                // Fixed upgrade code: a newer Ultra Lite MSI replaces the older one. It differs from MeshSurvey's, so the two install side by side.
+                upgradeUuid = "62a18b01-5435-4aeb-b9ce-3fac35a590f8"
             }
         }
     }

@@ -69,9 +69,9 @@ jobs:
       - name: Name the APK
         run: |
           mkdir -p out
-          cp androidApp/build/outputs/apk/release/*.apk "out/MeshSurvey-Lite-${APP_VERSION#v}${FILE_SUFFIX}.apk"
+          cp androidApp/build/outputs/apk/release/*.apk "out/MeshSurvey-UltraLite-${APP_VERSION#v}${FILE_SUFFIX}.apk"
       - uses: actions/upload-artifact@v4
-        with: { name: MeshSurvey-Android-APK, path: out/*.apk }
+        with: { name: MeshSurvey-UltraLite-Android-APK, path: out/*.apk }
 
   windows:
     runs-on: windows-latest
@@ -92,10 +92,10 @@ jobs:
         run: |
           $msi = Get-ChildItem desktopApp/build/compose/binaries/main/msi/*.msi | Select-Object -First 1
           New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item $msi.FullName "out/MeshSurvey-Lite-$($env:APP_VERSION.TrimStart('v'))$($env:FILE_SUFFIX).msi"
+          Copy-Item $msi.FullName "out/MeshSurvey-UltraLite-$($env:APP_VERSION.TrimStart('v'))$($env:FILE_SUFFIX).msi"
       # Uploaded before the smoke test, so the installer can be downloaded even if the test fails.
       - uses: actions/upload-artifact@v4
-        with: { name: MeshSurvey-Windows-Installer, path: out/*.msi }
+        with: { name: MeshSurvey-UltraLite-Windows-Installer, path: out/*.msi }
       - name: Install silently, run the installed app's self-test without any system Java, uninstall
         shell: pwsh
         timeout-minutes: 15
@@ -104,11 +104,11 @@ jobs:
           Write-Host "Installing $($msi.Name)"
           $p = Start-Process msiexec.exe -ArgumentList "/i `"$($msi.FullName)`" /qn /l*v install.log" -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 80; throw "MSI install failed: $($p.ExitCode)" }
-          # Per-user install goes to %LOCALAPPDATA%\MeshSurvey; only search likely folders (searching all of Program Files takes ages).
-          $roots = @("$env:LOCALAPPDATA\MeshSurvey", "$env:LOCALAPPDATA\Programs\MeshSurvey", "$env:ProgramFiles\MeshSurvey") | Where-Object { Test-Path $_ }
+          # Per-user install goes to %LOCALAPPDATA%\MeshSurveyUltraLite; only search likely folders (searching all of Program Files takes ages).
+          $roots = @("$env:LOCALAPPDATA\MeshSurveyUltraLite", "$env:LOCALAPPDATA\Programs\MeshSurveyUltraLite", "$env:ProgramFiles\MeshSurveyUltraLite") | Where-Object { Test-Path $_ }
           Write-Host "Searching: $roots"
-          $exe = $roots | ForEach-Object { Get-ChildItem -Path $_ -Recurse -Filter MeshSurvey.exe -ErrorAction SilentlyContinue } | Select-Object -First 1
-          if (-not $exe) { Get-Content install.log -Tail 80; throw "MeshSurvey.exe not found after install" }
+          $exe = $roots | ForEach-Object { Get-ChildItem -Path $_ -Recurse -Filter MeshSurveyUltraLite.exe -ErrorAction SilentlyContinue } | Select-Object -First 1
+          if (-not $exe) { Get-Content install.log -Tail 80; throw "MeshSurveyUltraLite.exe not found after install" }
           Write-Host "Installed at $($exe.FullName)"
           # Prove no developer tools are needed: hide the runner's JDK from the app.
           $env:JAVA_HOME = $null
@@ -125,9 +125,9 @@ jobs:
 
           # Real launches of the installed app (audit IND-01): a second copy on the same data folder must refuse to start
           # before opening the database, and the folder must be usable again after the first copy is killed.
-          $data = Join-Path $env:USERPROFILE ".meshsurvey"
+          $data = Join-Path $env:USERPROFILE ".meshsurvey-ultralite"
           $db = Join-Path $data "meshsurvey.db"; $launchLog = Join-Path $data "launch.log"
-          function Stop-All { Get-Process MeshSurvey, meshsurvey-ble -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
+          function Stop-All { Get-Process MeshSurveyUltraLite, meshsurvey-ble -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
           function Show-Logs { foreach ($f in @("crash.log", "launch.log")) { $x = Join-Path $data $f; if (Test-Path $x) { Write-Host "--- $f"; Get-Content $x -Tail 60 } } }
           try {
             Write-Host "Launch 1 (normal start)"
@@ -180,7 +180,7 @@ jobs:
             dist/selftest.json
             dist/SHA256SUMS.txt
           body: |
-            MeshSurvey Lite ${{ github.ref_name }} — Android APK and Windows installer.
+            MeshSurvey Ultra Lite ${{ github.ref_name }} — Android APK and Windows installer.
             Hardware compatibility is NOT yet verified; see docs/HARDWARE_VALIDATION.md.
             The APK is signed with a public test key (fine for sideloading, not for app stores).
             Check downloads against SHA256SUMS.txt (e.g. `certutil -hashfile <file> SHA256` on Windows).

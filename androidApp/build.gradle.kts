@@ -13,7 +13,7 @@ android {
     namespace = "meshsurvey.android"
     compileSdk = 35
     defaultConfig {
-        applicationId = "meshsurvey.lite"
+        applicationId = "meshsurvey.ultralite" // installs beside MeshSurvey (meshsurvey.lite)
         minSdk = 26
         targetSdk = 35
         versionCode = appVersionCode
