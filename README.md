@@ -27,6 +27,7 @@ evidence; no calibrated accuracy is claimed.
 | **Wardriving (passive)** | Logs every reception with time, GPS (phone, radio or NMEA), signal and hops. USB, Bluetooth and TCP radios; background logging on Android. |
 | **Map** | Offline tile cache and MBTiles packs, ≈37 m coverage squares, filters, heard-node layer, offline mode. |
 | **Prediction overlays** | Import GeoJSON from Meshtastic Site Planner and check measurements against it. |
+| **Pings (optional, transmits)** | Private-channel pings and traceroutes, one at a time or every interval while you drive (Active), shown on the map as dots and corner marks; the Pings tab sets them up. |
 | **Dual (passive)** | Two radios side by side: live counts of what each heard, per pair, with Stop. Counts only, no winner is named. |
 | **Community** | Manual, previewed uploads of pseudonymous squares with privacy zones and withdrawal; the shared community coverage layer. |
 | **History and export** | Day-by-day sessions, tracks and coverage; CSV/GeoJSON/KML export. |
@@ -50,14 +51,17 @@ First use: **Setup** tab → connect a radio → choose a position source → *J
 Most documents under `docs/` are inherited from MeshSurvey; their parts about A/B tests, the Lab tab and MeshCore do not apply here.
 
 ## Network etiquette (enforced in code)
-Ultra Lite currently **only listens**: the A/B test sessions, map pings and Lab tools of MeshSurvey are not reachable in this
-app. The rules below are inherited from MeshSurvey's radio layer and stay in force for the traceroute feature planned next.
-Passive by default. No public-channel messages, discovery pings, traceroutes, node-info requests, role changes, MQTT or
-routing changes. The radio layer refuses broadcasts and anything but test payloads to a target you confirmed (plus, only if you turn
-it on, ≤ 5-character answers to direct messages during a reference session, and remote-admin status reads and reboots of your
-own nodes); RX-only mode blocks all of it. Automated tests
-are finite, capped at 3 % airtime in any 10 minutes, and pause when the channel is over 25 % busy. The only configuration change is a
-user-approved temporary test preset, which is restored byte-for-byte.
+Listening sends nothing. Ultra Lite transmits only what you start: **pings and traceroutes** (Map → Ping / Active, or the
+Pings tab), ported from MeshSurvey. A channel ping goes out on a private "meshsurvey" channel that the app adds to a free slot
+on your radio only after you confirm; a traceroute goes to a node you pick. Active sends one probe per interval (fastest every
+30 s on Meshtastic), stops after 2 h, after 30 min without moving 150 m, on STOP or RX-only, and, as in MeshSurvey, has no
+airtime budget or busy-channel pause. **RX-only** (Settings → Transmissions, or the top-bar chip) blocks every transmission.
+The A/B test sessions and Lab tools of MeshSurvey are not reachable in this app. The rules below are inherited from
+MeshSurvey's radio layer.
+Never: public-channel messages, node-info requests, role or routing changes, MQTT. Besides pings and traceroutes, the radio
+layer sends only what you turn on yourself (≤ 5-character answers to direct messages during a reference session, and
+remote-admin status reads and reboots of your own nodes). The only configuration changes are the private ping channel (after
+you confirm) and a user-approved temporary test preset, which is restored byte-for-byte.
 
 ## Documentation
 | | |

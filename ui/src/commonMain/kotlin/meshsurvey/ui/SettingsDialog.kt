@@ -76,6 +76,14 @@ fun SettingsDialog(model: UiModel, onClose: () -> Unit) {
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ThemeMode.entries.forEach { t -> androidx.compose.material3.FilterChip(model.theme == t, { model.updateTheme(t) }, { Text(t.label) }) }
                 }
+                if (model.platform.canKeepScreenOn) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    androidx.compose.material3.Switch(model.keepScreenOn, { model.updateKeepScreenOn(it) })
+                    Column(Modifier.weight(1f)) {
+                        Text("Keep the screen on")
+                        Text("While Ultra Lite is in front. For drives with the phone on a mount; uses more battery.", fontSize = 12.sp, color = Pal.muted)
+                    }
+                }
                 }
                 Fold("Radios", activeReceivers(model).joinToString { it.radioLabel() }.ifEmpty { "no radio connected" }, open, { open = it }) {
                 ConnectionSection(model)
@@ -245,8 +253,9 @@ fun SettingsDialog(model: UiModel, onClose: () -> Unit) {
                             }
                             exportRow("Observations (CSV)", "every logged reception, for spreadsheets") { export("meshsurvey-observations.csv", "text/csv") { Csv.observations(engine.store.observations()) } }
                             exportRow("Tests (CSV)", "controlled-test sends and results") { export("meshsurvey-tests.csv", "text/csv") { Csv.tests(engine.store.testTx()) } }
-                            exportRow("Map data (GeoJSON)", "observations, track and tests for GIS tools") { export("meshsurvey.geojson", "application/geo+json") {
-                                GeoJson.export(engine.store.observations(), engine.store.track(), engine.store.testTx()) } }
+                            exportRow("Probes (CSV)", "pings and traceroutes with what answered") { export("meshsurvey-probes.csv", "text/csv") { Csv.probes(engine.store.probes(limit = Int.MAX_VALUE)) } }
+                            exportRow("Map data (GeoJSON)", "observations, track, tests and probes for GIS tools") { export("meshsurvey.geojson", "application/geo+json") {
+                                GeoJson.export(engine.store.observations(), engine.store.track(), engine.store.testTx(), engine.store.probes(limit = Int.MAX_VALUE)) } }
                             exportRow("Full bundle (JSON)", "everything, to import on another device") { export("meshsurvey-${engine.deviceId}.bundle.json", "application/json") {
                                 Bundle.export(engine.store, engine.deviceId, engine.appVersion, engine.clock.wallMs()) } }
                         }

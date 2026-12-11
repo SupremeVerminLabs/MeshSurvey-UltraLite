@@ -43,7 +43,9 @@ import kotlin.math.sin
 object Screens {
     private data class Shot(val name: String, val wDp: Int, val hDp: Int, val density: Float, val tab: Tab, val theme: ThemeMode,
                             val startOpen: Boolean = false, val prediction: Boolean = false, val heard: Boolean = false, val settings: Boolean = false,
-                            val fold: String? = null)
+                            val fold: String? = null, val fontScale: Float = 1f,
+                            /** Phone-sized renders use the Android layout family; desktop and narrow-window renders keep the desktop one. */
+                            val android: Boolean = name.startsWith("phone") || name.startsWith("p360") || name.startsWith("land"))
 
     fun run(out: File): Int {
         out.mkdirs()
@@ -76,6 +78,8 @@ object Screens {
             Shot("phone-map-dark", 412, 892, 2f, Tab.MAP, ThemeMode.DARK),
             Shot("phone-map-prediction-dark", 412, 892, 2f, Tab.MAP, ThemeMode.DARK, prediction = true),
             Shot("phone-monitor-dark", 412, 892, 2f, Tab.MONITOR, ThemeMode.DARK),
+            Shot("phone-pings-dark", 412, 892, 2f, Tab.PINGS, ThemeMode.DARK),
+            Shot("desktop-pings-dark", 1280, 800, 1f, Tab.PINGS, ThemeMode.DARK),
             Shot("phone-setup-dark", 412, 892, 2f, Tab.SETUP, ThemeMode.DARK),
             Shot("phone-monitor-light", 412, 892, 2f, Tab.MONITOR, ThemeMode.LIGHT),
             Shot("desktop-map-dark", 1280, 800, 1f, Tab.MAP, ThemeMode.DARK, heard = true),
@@ -91,6 +95,11 @@ object Screens {
             Shot("phone-dual-light", 412, 892, 2f, Tab.DUAL, ThemeMode.LIGHT),
             Shot("phone-dual-landscape-dark", 892, 412, 2f, Tab.DUAL, ThemeMode.DARK),
             Shot("desktop-dual-dark", 1280, 800, 1f, Tab.DUAL, ThemeMode.DARK),
+            // map layout checks, as in MeshSurvey: a narrow phone, light theme, short landscape and enlarged system text (1.3x)
+            Shot("p360-map-dark", 360, 780, 2f, Tab.MAP, ThemeMode.DARK),
+            Shot("phone-map-light", 412, 892, 2f, Tab.MAP, ThemeMode.LIGHT),
+            Shot("phone-map-font130-dark", 412, 892, 2f, Tab.MAP, ThemeMode.DARK, fontScale = 1.3f),
+            Shot("land-map-dark", 780, 360, 2f, Tab.MAP, ThemeMode.DARK),
         )
         val dual = dualStation(tmp)
         // the video chart the Dual tab exports, drawn from the same scripted run
@@ -107,9 +116,10 @@ object Screens {
         var failures = 0
         for (s in shots) {
             try {
-                val scene = ImageComposeScene((s.wDp * s.density).toInt(), (s.hDp * s.density).toInt(), Density(s.density)) {
+                val scene = ImageComposeScene((s.wDp * s.density).toInt(), (s.hDp * s.density).toInt(), Density(s.density, s.fontScale)) {
                     val st = if (s.tab == Tab.DUAL) dual.first else station
-                    MeshSurveyApp(st, platform, runTickLoop = false, initialTab = s.tab, allowAutoUpload = false, initialSettings = s.settings) { m ->
+                    MeshSurveyApp(st, platform, runTickLoop = false, initialTab = s.tab, allowAutoUpload = false, initialSettings = s.settings,
+                        uiVariant = if (s.android) meshsurvey.ui.UiVariant.ANDROID else meshsurvey.ui.UiVariant.DESKTOP) { m ->
                         if (s.tab == Tab.DUAL) { dual.second(st).let { r -> m.dualRuns[r.a.radio.info.protocol.tag] = r }; m.dualChecklistOpen = false } else m.engine = sim
                         m.settingsFold = s.fold
                         m.theme = s.theme

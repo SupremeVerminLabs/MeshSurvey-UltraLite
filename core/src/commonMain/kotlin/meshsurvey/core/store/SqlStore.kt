@@ -205,6 +205,13 @@ object Schema {
         // v12 — time-bounded test layers on the map
         listOf("CREATE INDEX IF NOT EXISTS test_tx_time ON test_tx(sent_ms)",
             "CREATE INDEX IF NOT EXISTS test_rx_time ON test_rx(rx_ms)"),
+        // v13 — active probes: MeshCore TX ping / discovery / trace, Meshtastic traceroute / private-channel ping
+        listOf(
+            """CREATE TABLE probe(id TEXT PRIMARY KEY, session_id TEXT, radio_node INTEGER, kind TEXT NOT NULL, sent_ms INTEGER NOT NULL,
+                lat REAL, lon REAL, accuracy_m REAL, target TEXT, outcome TEXT NOT NULL, detail TEXT, heard_json TEXT NOT NULL,
+                match_key TEXT NOT NULL)""",
+            "CREATE INDEX IF NOT EXISTS probe_time ON probe(sent_ms)",
+        ),
     )
     val version get() = migrations.size
 }
@@ -423,6 +430,7 @@ class SqlStore(private val db: SqlDriver) : Store {
         db.execute("DELETE FROM observation WHERE session_id=?", listOf(id))
         db.execute("DELETE FROM track_point WHERE session_id=?", listOf(id))
         db.execute("DELETE FROM clock_event WHERE session_id=?", listOf(id))
+        db.execute("DELETE FROM probe WHERE session_id=?", listOf(id))
         db.execute("DELETE FROM survey_session WHERE id=?", listOf(id)) > 0
     }
 
@@ -554,6 +562,36 @@ class SqlStore(private val db: SqlDriver) : Store {
             t.frequencyMhz, t.frequencySource, t.airtimeMs)
     )
 
+    // ---- active probes ----
+    fun insertProbe(p: meshsurvey.core.probe.ProbeResult) {
+        db.execute("""INSERT OR REPLACE INTO probe(id,session_id,radio_node,kind,sent_ms,lat,lon,accuracy_m,target,outcome,detail,heard_json,match_key)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            listOf(p.id, p.sessionId, p.radioNode, p.kind.name, p.sentMs, p.lat, p.lon, p.accuracyM, p.target, p.outcome.name, p.detail,
+                meshsurvey.core.probe.ProbeJson.encode(p.heard), p.matchKey))
+    }
+
+    /** Positions of heard probes of [kinds] sent since [sinceMs] inside the box (Hybrid's smart pinging). */
+    fun heardProbePositions(kinds: List<String>, sinceMs: Long, latMin: Double, latMax: Double, lonMin: Double, lonMax: Double): List<Pair<Double, Double>> {
+        if (kinds.isEmpty()) return emptyList()
+        val (loLat, hiLat) = minOf(latMin, latMax) to maxOf(latMin, latMax)
+        val (loLon, hiLon) = minOf(lonMin, lonMax) to maxOf(lonMin, lonMax)
+        return db.query("""SELECT lat, lon FROM probe WHERE outcome='HEARD' AND kind IN (${kinds.joinToString(",") { "?" }})
+            AND sent_ms>=? AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? LIMIT 50""",
+            kinds + listOf(sinceMs, loLat, hiLat, loLon, hiLon)) { r -> (r.double(0) ?: 0.0) to (r.double(1) ?: 0.0) }
+    }
+
+    fun probes(sinceMs: Long = 0, untilMs: Long = Long.MAX_VALUE, limit: Int = 5000): List<meshsurvey.core.probe.ProbeResult> = db.query(
+        """SELECT id,session_id,radio_node,kind,sent_ms,lat,lon,accuracy_m,target,outcome,detail,heard_json,match_key FROM probe
+            WHERE sent_ms>=? AND sent_ms<=? ORDER BY sent_ms DESC LIMIT ?""", listOf(sinceMs, untilMs, limit)) { r ->
+        meshsurvey.core.probe.ProbeResult(
+            id = r.string(0)!!, sessionId = r.string(1), radioNode = r.long(2),
+            kind = meshsurvey.core.probe.ProbeKind.entries.firstOrNull { it.name == r.string(3) } ?: meshsurvey.core.probe.ProbeKind.MC_PING,
+            sentMs = r.long(4) ?: 0, lat = r.double(5), lon = r.double(6), accuracyM = r.double(7), target = r.string(8),
+            outcome = meshsurvey.core.probe.ProbeOutcome.entries.firstOrNull { it.name == r.string(9) } ?: meshsurvey.core.probe.ProbeOutcome.FAILED,
+            detail = r.string(10), heard = meshsurvey.core.probe.ProbeJson.decode(r.string(11)), matchKey = r.string(12) ?: "",
+        )
+    }
+
     override fun updateTestTx(id: Long, status: TxStatus, statusMs: Long, routingError: String?) {
         db.execute("UPDATE test_tx SET status=?, status_ms=?, routing_error=? WHERE id=?", listOf(status.name, statusMs, routingError, id))
     }
@@ -660,7 +698,7 @@ class SqlStore(private val db: SqlDriver) : Store {
 
     override fun clearAll() {
         db.transaction {
-            listOf("observation", "track_point", "logging_window", "survey_session", "test_session", "test_tx", "test_rx", "import_record", "clock_event")
+            listOf("observation", "track_point", "logging_window", "survey_session", "test_session", "test_tx", "test_rx", "import_record", "clock_event", "probe")
                 .forEach { db.execute("DELETE FROM $it") }
         }
     }

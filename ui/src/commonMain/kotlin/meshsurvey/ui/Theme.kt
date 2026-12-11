@@ -7,7 +7,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import kotlin.math.pow
+
+/** Spacing and size tokens for the phone layout (Android): page gutters, touch targets, gaps. */
+object Dimens {
+    val gutter = 16.dp
+    val touch = 48.dp
+    val gap = 8.dp
+    val section = 16.dp
+    val corner = 12.dp
+}
 
 /** Dark is the default; System follows the OS where the platform reports it (otherwise dark). */
 enum class ThemeMode(val label: String) { DARK("Dark"), LIGHT("Light"), SYSTEM("System") }

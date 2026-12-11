@@ -57,7 +57,7 @@ import meshsurvey.core.model.Source
 import meshsurvey.core.radio.RadioState
 
 /** Ultra Lite tabs: the Test and Lab tabs of MeshSurvey are left out. */
-enum class Tab(val label: String) { SETUP("Setup"), MAP("Map"), MONITOR("Monitor"), HISTORY("History"), DUAL("Dual") }
+enum class Tab(val label: String) { SETUP("Setup"), MAP("Map"), MONITOR("Monitor"), HISTORY("History"), PINGS("Pings"), DUAL("Dual") }
 
 /** UI-wide state that outlives tab switches. */
 class UiModel(val station: Station, val platform: PlatformServices, scope: CoroutineScope) {
@@ -73,6 +73,12 @@ class UiModel(val station: Station, val platform: PlatformServices, scope: Corou
     var gpsStatus by mutableStateOf("GPS off")
     var peerSendsTests by mutableStateOf(false)
     var centeredOnce = false
+    /** Map Follow: the map keeps your position in the middle (dragging the map turns it off). */
+    var mapFollow by mutableStateOf(false)
+    /** Map Hold: the view is locked, so a bump or stray touch cannot move or zoom it. */
+    var mapHold by mutableStateOf(false)
+    /** The Settings dialog is open. Opened from the top bar (every tab but the map), the map's own button, or Setup. */
+    var settingsOpen by mutableStateOf(false)
     /** Lets a screen switch tabs (e.g. the map's status pill opens Setup). */
     var tabRequest by mutableStateOf<Tab?>(null)
     /** Set by the test wizard: open the map's prediction import. */
@@ -93,6 +99,9 @@ class UiModel(val station: Station, val platform: PlatformServices, scope: Corou
     /** Dark by default; stored with the app's settings. */
     var theme by mutableStateOf(station.store.getMeta("theme")?.let { t -> ThemeMode.entries.firstOrNull { it.name == t } } ?: ThemeMode.DARK)
     fun updateTheme(t: ThemeMode) { theme = t; station.store.setMeta("theme", t.name) }
+    /** Keep the screen on while the app is in front (Android; for drives). Off by default; stored with the app's settings. */
+    var keepScreenOn by mutableStateOf(station.store.getMeta("keep_screen_on") == "1")
+    fun updateKeepScreenOn(on: Boolean) { keepScreenOn = on; station.store.setMeta("keep_screen_on", if (on) "1" else "0") }
     private val reportedDrawErrors = HashSet<String>()
     /** Map drawing failures go to the event log once each (they are bugs to report, not to hide). */
     fun reportDrawError(e: Throwable) {
@@ -194,14 +203,18 @@ class UiModel(val station: Station, val platform: PlatformServices, scope: Corou
 fun MeshSurveyApp(station: Station, platform: PlatformServices, runTickLoop: Boolean, initialTab: Tab? = null,
                   /** Community auto-upload loop (needs the user's standing permission too). Off only for screen renders. */
                   allowAutoUpload: Boolean = true,
-                  initialSettings: Boolean = false, onModel: (UiModel) -> Unit = {}) {
+                  initialSettings: Boolean = false,
+                  /** Screen renders choose the phone or desktop layout; the app takes it from the platform. */
+                  uiVariant: UiVariant? = null, onModel: (UiModel) -> Unit = {}) {
+    val variant = uiVariant ?: platform.uiVariant
+    val phone = variant == UiVariant.ANDROID
     val scope = rememberCoroutineScope()
     val model = remember { UiModel(station, platform, scope).also(onModel) }
     val engine = model.engine
     // First screen: Setup until a radio is connected, then the map.
     var tab by remember { mutableStateOf(initialTab ?: if (station.anyWanted()) Tab.MAP else Tab.SETUP) }
     LaunchedEffect(model.tabRequest) { model.tabRequest?.let { tab = it; model.tabRequest = null } }
-    var showSettings by remember { mutableStateOf(initialSettings) }
+    remember { if (initialSettings) model.settingsOpen = true; 0 }   // before the first frame (screenshots open it directly)
     // Bluetooth pairing asks for the PIN only when the radio wants one (Windows; Android shows its own dialog)
     androidx.compose.runtime.DisposableEffect(platform) {
         platform.setPinPrompt { radio, answer ->
@@ -259,6 +272,7 @@ fun MeshSurveyApp(station: Station, platform: PlatformServices, runTickLoop: Boo
     val systemDark = isSystemInDarkTheme()
     val appDark = when (model.theme) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> systemDark }
     LaunchedEffect(appDark) { platform.setDarkSystemBars(appDark) }
+    LaunchedEffect(model.keepScreenOn) { platform.setKeepScreenOn(model.keepScreenOn) }
     MeshSurveyTheme(model.theme, systemDark) {
         // tapping anywhere outside a text field closes the on-screen keyboard (taps on buttons etc. still go to them)
         val focus = androidx.compose.ui.platform.LocalFocusManager.current
@@ -267,23 +281,27 @@ fun MeshSurveyApp(station: Station, platform: PlatformServices, runTickLoop: Boo
           // stay clear of the status bar, navigation/gesture bar, display cutout and on-screen keyboard (zero on desktop)
           BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)) {
            // Phone-width layout below 600 dp (Android phones, narrow desktop windows): fewer labels, panels collapsed.
-           CompositionLocalProvider(LocalCompact provides (maxWidth < 600.dp), LocalPlatform provides platform) {
+           CompositionLocalProvider(LocalCompact provides (phone || maxWidth < 600.dp), LocalPlatform provides platform, LocalUiVariant provides variant) {
+            // Android Back: the map's sheets and dialogs close themselves first (their own handlers are innermost); then another
+            // tab returns to the Map, and Back on the Map leaves the app.
+            PlatformBackHandler(enabled = phone && tab != Tab.MAP) { tab = Tab.MAP }
             Column(Modifier.fillMaxSize()) {
                 // The map gets the whole screen: its status shows as a small pill on the map instead of the top bar.
-                if (tab != Tab.MAP) TopBar(model, onSettings = { showSettings = true })
+                if (tab != Tab.MAP) TopBar(model, onSettings = { model.settingsOpen = true })
                 else if (stoppableRunning(model)) Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) { TopStop(model) }
                 PresetBanner(model)
                 BackgroundNotice(platform)
                 SilenceNotice(model)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (tab) {
-                        Tab.SETUP -> SetupScreen(model, onSettings = { showSettings = true }) { t, role ->
+                        Tab.SETUP -> SetupScreen(model, onSettings = { model.settingsOpen = true }) { t, role ->
                             role?.let { engine.ab.setRole(it) }
                             tab = t
                         }
                         Tab.MAP -> MapScreen(model)
                         Tab.MONITOR -> MonitorScreen(model)
                         Tab.HISTORY -> HistoryScreen(model)
+                        Tab.PINGS -> PingsScreen(model)
                         Tab.DUAL -> DualScreen(model)
                     }
                 }
@@ -300,7 +318,7 @@ fun MeshSurveyApp(station: Station, platform: PlatformServices, runTickLoop: Boo
                     }
                 }
             }
-            if (showSettings) SettingsDialog(model) { showSettings = false }
+            if (model.settingsOpen) SettingsDialog(model) { model.settingsOpen = false }
             model.pinRequest?.let { req -> PinDialog(req) { model.pinRequest = null } }
             model.promptSession?.let { id -> ContributionDialog(model, id, afterSession = true) { model.promptSession = null } }
            }
@@ -455,8 +473,59 @@ fun activeReceivers(model: UiModel): List<SurveyEngine> {
     return all.filter { it.connectionWanted.collectAsState().value || it.radioStatus.collectAsState().value.state != RadioState.DISCONNECTED }
 }
 
-/** True in phone-width layouts (below 600 dp). */
+/** True in phone-width layouts (below 600 dp, and always on Android phones). */
 val LocalCompact = staticCompositionLocalOf { false }
+
+/** Phone (Android) or desktop layout family; see [UiVariant]. */
+val LocalUiVariant = staticCompositionLocalOf { UiVariant.DESKTOP }
+
+/**
+ * One read of the station for status displays: each radio in use, whether this app is sending, and the overall activity
+ * label (listening, sending, connection lost). Per-radio reads are keyed, because the radio list changes while radios connect.
+ */
+data class StationView(val radios: List<meshsurvey.core.status.StatusText.RadioView>, val sending: Boolean,
+                       val activity: meshsurvey.core.status.StatusText.Activity, val label: String)
+
+@Composable
+fun stationView(model: UiModel): StationView {
+    val all by model.station.receivers.collectAsState()
+    val views = ArrayList<meshsurvey.core.status.StatusText.RadioView>()
+    var sending = false
+    all.forEach { e -> androidx.compose.runtime.key(e) {
+        val wanted = e.connectionWanted.collectAsState().value
+        val st = e.radioStatus.collectAsState().value.state
+        val ab = e.abState.collectAsState().value
+        val ref = e.referenceState.collectAsState().value
+        val active = e.probes.state.collectAsState().value.active
+        if (ab.autoRunning || ab.restartPin != null || ref.ackDms || active) sending = true
+        val kind = when {
+            st == RadioState.READY -> meshsurvey.core.status.StatusText.RadioView.Kind.READY
+            st == RadioState.CONNECTING || st == RadioState.DOWNLOADING_CONFIG -> meshsurvey.core.status.StatusText.RadioView.Kind.CONNECTING
+            st == RadioState.FAILED || wanted -> meshsurvey.core.status.StatusText.RadioView.Kind.LOST
+            else -> null // not in use
+        }
+        if (kind != null) views += meshsurvey.core.status.StatusText.RadioView(kind)
+    } }
+    val (a, label) = meshsurvey.core.status.StatusText.activity(views, sending)
+    return StationView(views, sending, a, label)
+}
+
+fun activityColor(a: meshsurvey.core.status.StatusText.Activity) = when (a) {
+    meshsurvey.core.status.StatusText.Activity.LISTENING -> ChipColors.good
+    meshsurvey.core.status.StatusText.Activity.SENDING -> ChipColors.busy
+    meshsurvey.core.status.StatusText.Activity.CONNECTION_LOST -> ChipColors.bad
+    meshsurvey.core.status.StatusText.Activity.CONNECTING -> ChipColors.busy
+    meshsurvey.core.status.StatusText.Activity.NO_RADIO -> ChipColors.idle
+}
+
+/** GPS in a few words: the fix (with accuracy or staleness), or why there is none (off, no permission, location off, waiting). */
+@Composable
+fun gpsShort(model: UiModel): String {
+    val fix by model.engine.fix.collectAsState()
+    val f = fix
+    return if (f != null) gpsLabel(f, model.engine, model)
+        else meshsurvey.core.status.StatusText.gpsWithoutFix(model.gpsOption != null, model.gpsStatus)
+}
 
 /** Simple line icons for the bottom tabs (drawn, so no icon library is needed). Uses the current content colour. */
 @Composable
@@ -483,6 +552,11 @@ private fun TabIcon(t: Tab) {
             }
             Tab.MONITOR -> listOf(0.35f, 0.6f, 0.45f, 0.8f).forEachIndexed { i, v -> val x = 0.17f + i * 0.22f; line(x, 0.9f, x, 0.9f - v) }
             Tab.HISTORY -> { drawCircle(c, w * 0.4f, center, style = stroke); line(0.5f, 0.5f, 0.5f, 0.24f); line(0.5f, 0.5f, 0.7f, 0.6f) }
+            Tab.PINGS -> { // a ping going up from a radio, with echoes
+                line(0.5f, 0.9f, 0.5f, 0.55f); drawCircle(c, w * 0.06f, androidx.compose.ui.geometry.Offset(0.5f * w, 0.5f * h))
+                for (r in listOf(0.18f, 0.32f)) drawArc(c, 215f, 110f, false, androidx.compose.ui.geometry.Offset(w * (0.5f - r), h * (0.5f - r)),
+                    androidx.compose.ui.geometry.Size(w * 2 * r, h * 2 * r), style = stroke)
+            }
             Tab.DUAL -> { // two masts
                 for (x in listOf(0.28f, 0.72f)) { line(x, 0.9f, x, 0.25f); drawCircle(c, w * 0.07f, androidx.compose.ui.geometry.Offset(x * w, 0.2f * h)) }
                 line(0.12f, 0.9f, 0.88f, 0.9f)
