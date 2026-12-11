@@ -76,6 +76,14 @@ fun SettingsDialog(model: UiModel, onClose: () -> Unit) {
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ThemeMode.entries.forEach { t -> androidx.compose.material3.FilterChip(model.theme == t, { model.updateTheme(t) }, { Text(t.label) }) }
                 }
+                if (model.platform.canKeepScreenOn) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    androidx.compose.material3.Switch(model.keepScreenOn, { model.updateKeepScreenOn(it) })
+                    Column(Modifier.weight(1f)) {
+                        Text("Keep the screen on")
+                        Text("While Ultra Lite is in front. For drives with the phone on a mount; uses more battery.", fontSize = 12.sp, color = Pal.muted)
+                    }
+                }
                 }
                 Fold("Radios", activeReceivers(model).joinToString { it.radioLabel() }.ifEmpty { "no radio connected" }, open, { open = it }) {
                 ConnectionSection(model)

@@ -3,6 +3,25 @@
 Verification status keys: **Implemented** · **Compiled** (by a real compiler; says where) · **Simulator tested** ·
 **Integration tested** · **Hardware tested** (physical radio; says which) · **Unverified**.
 
+## Unreleased: map screen brought in line with MeshSurvey (branch map-parity), 2026-12-11
+
+The map side now matches MeshSurvey's map as of 2026-12-11, without the parts that transmit or need a second node.
+* **Phones (Android):** the map gets MeshSurvey's phone layout: a top row with Layers and Filters icons, the prediction chip,
+  a status dot (tap for the full status) and Settings; an icon rail on the right with Centre (tap twice or hold to Follow),
+  Hold, Fit and Legend; Layers, Filters and Prediction open as sheets over the map, and Back closes them. Back on another tab
+  returns to the map.
+* **Follow, Hold, Fit and a scale bar** on both platforms. Follow keeps your position in the middle and switches off when you
+  drag the map; Hold locks the map against stray touches; Fit frames everything logged. The scale bar shows metric and imperial.
+* **Markers and lines are sized in dp**, so they look the same on every phone and on Windows (they were raw pixels).
+* **Status pill** says listening, connecting or connection lost, and why there is no GPS position when the phone says.
+* **Mode panel:** Passive (listening only) as before; STOP gets its own full-width row whenever something is sending.
+* **Keep the screen on** (Android, Settings → Appearance), for drives with the phone on a mount. Off by default.
+* **Left out on purpose:** A/B test markers and the "Tests" layer, the "Pings heard" layer and the "Only remembered test
+  targets" filter (all need a second node), probes and the Ping / Active modes (they transmit), the TX corner marks and
+  split MeshCore/Meshtastic squares, and on-device predictions (Site Planner import stays).
+* Core: `MapViewMath` (fit, scale bar) and `StatusText` copied from MeshSurvey with their tests.
+  **Implemented; not compiled locally (no Android SDK here); CI builds the apps. Not tried on a phone.**
+
 ## Unreleased: GUI review fixes ported from MeshSurvey (branch gui-review-port)
 
 * **Map text:** small text on the map, legend and map panels is 12 sp instead of 10–11 sp.

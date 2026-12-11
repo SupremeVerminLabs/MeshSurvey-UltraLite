@@ -53,6 +53,10 @@ interface PlatformServices {
     fun setPinPrompt(prompt: ((radio: String, answer: (String?) -> Unit) -> (() -> Unit))?) {}
     /** Android: light icons on the status and navigation bars for a dark app theme, dark icons for a light one. */
     fun setDarkSystemBars(dark: Boolean) {}
+    /** Android: can the app hold the screen on (for drives with the phone on a mount)? Desktop: no. */
+    val canKeepScreenOn: Boolean get() = false
+    /** Android: keep the screen on while the app is in front. Does nothing elsewhere. */
+    fun setKeepScreenOn(on: Boolean) {}
     /** Lets the user pick a local .mbtiles file; returns a readable local path (Android copies it into app storage). */
     fun pickMbtiles(done: (String?) -> Unit)
     /** Opens an MBTiles file read-only (null if it can't be opened). */
@@ -82,6 +86,8 @@ interface PlatformServices {
     fun retryBackground() {}
     /** Opens this app's page in the OS settings (permissions); false if not applicable. */
     fun openAppSettings(): Boolean = false
+    /** Which layout family to use. Android gets the phone map layout; a narrow desktop window keeps the desktop one. */
+    val uiVariant: UiVariant get() = UiVariant.DESKTOP
     /**
      * Desktop (Ultra Lite): the data folder in use and whether MeshSurvey's folder is chosen for the next start. Null where
      * the choice does not exist (Android apps cannot share their private storage; move sessions by export and import).
@@ -110,6 +116,13 @@ interface PlatformServices {
 data class DataFolderInfo(val inUse: String, val sharedNow: Boolean, val sharedNextStart: Boolean)
 
 private val NOT_NEEDED = kotlinx.coroutines.flow.MutableStateFlow<BackgroundStatus>(BackgroundStatus.NotNeeded)
+
+/** Android phones get the phone map layout (icon rail, sheets); desktop keeps the filter strip and buttons at any width. */
+enum class UiVariant { DESKTOP, ANDROID }
+
+/** System Back (Android); a no-op on desktop. The innermost enabled handler wins. */
+@androidx.compose.runtime.Composable
+expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 
 expect fun decodeImage(bytes: ByteArray): ImageBitmap?
 /** PNG bytes of [img], or null if encoding failed. */
