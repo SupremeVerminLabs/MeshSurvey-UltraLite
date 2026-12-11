@@ -3,6 +3,15 @@
 Verification status keys: **Implemented** · **Compiled** (by a real compiler; says where) · **Simulator tested** ·
 **Integration tested** · **Hardware tested** (physical radio; says which) · **Unverified**.
 
+## Unreleased: GUI review fixes ported from MeshSurvey (branch gui-review-port)
+
+* **Map text:** small text on the map, legend and map panels is 12 sp instead of 10–11 sp.
+* **Dark theme map:** street tiles are dimmed so they do not glare at night; survey colours on top keep full strength.
+* **Number fields** (PINs, antenna height, feedline length, position accuracy) open the number pad. Latitude, longitude and
+  antenna gain keep the full keyboard because some phone number pads have no minus key.
+* **Dual:** A and B names use deeper blue and pink in the light theme so they pass 4.5:1 contrast; dark theme unchanged.
+  **Implemented; not compiled locally (no Android SDK here); CI builds the apps.**
+
 ## Unreleased: RSSI of 0 dBm no longer recorded as unknown, 2026-12-02
 
 * A Meshtastic packet received at exactly 0 dBm (two radios side by side) has no RSSI field on the wire (protobuf omits zeros);

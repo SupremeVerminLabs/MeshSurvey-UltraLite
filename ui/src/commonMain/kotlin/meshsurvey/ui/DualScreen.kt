@@ -74,6 +74,10 @@ object DualColors {
     val b = Color(0xFFE0559A)
     val rx = Color(0xFF3CC47C)
     val tx = Color(0xFFFFB020)
+    /** A and B as text: the bright fills above are kept in the dark theme; on light panels they fell below 4.5:1
+     *  (review GUI-12), so the light theme uses deeper shades of the same blue and pink (about 6.5:1 on white). */
+    val textA: Color @androidx.compose.runtime.Composable get() = if (Pal.dark) a else Color(0xFF1A5FB4)
+    val textB: Color @androidx.compose.runtime.Composable get() = if (Pal.dark) b else Color(0xFFAD1457)
 }
 
 /** A comparison run: the two radios, when it started and each link's trouble count at that moment. */
@@ -233,9 +237,9 @@ private fun DualPairSection(model: UiModel, protocol: String, members: List<Surv
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AntennaPanel(a, "A", DualColors.a, view?.score?.scoreA, view?.score?.let { it.aOnly to it.bOnly }, view?.score?.let { it.both + it.aOnly },
+            AntennaPanel(a, "A", DualColors.textA, view?.score?.scoreA, view?.score?.let { it.aOnly to it.bOnly }, view?.score?.let { it.both + it.aOnly },
                 view?.healthA, Modifier.weight(1f))
-            AntennaPanel(b, "B", DualColors.b, view?.score?.scoreB, view?.score?.let { it.bOnly to it.aOnly }, view?.score?.let { it.both + it.bOnly },
+            AntennaPanel(b, "B", DualColors.textB, view?.score?.scoreB, view?.score?.let { it.bOnly to it.aOnly }, view?.score?.let { it.both + it.bOnly },
                 view?.healthB, Modifier.weight(1f))
         }
 
