@@ -23,6 +23,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -81,6 +82,32 @@ class CommunityTest {
         SurveySession(id, start, start + 600_000, status, 0x111, "SERIAL", "2.7", "LONG_FAST", "US", src, hwModel = 4, txPowerDbm = 0)
     private fun ready(st: SqlStore) = Contributions(st, "t").also { it.update(ShareSettings(zones = listOf(zone), zonesConfirmed = true)) }
 
+    @Test fun rowsDoNotKeepTheOrderOfTravel() {
+        val s = ShareSettings(zones = listOf(zone))
+        val north = listOf(38.10, 38.20, 38.30).map { obs(it, -122.03, "x") }
+        val (a, _) = Community.build(north, s, day)
+        val (b, _) = Community.build(north.reversed(), s, day)
+        assertEquals(a, b)                                            // driving north or south gives the same upload
+        assertEquals(a.map { it.cellId }.sorted(), a.map { it.cellId })
+    }
+
+    @Test fun aRadioThatRecordedHereBeforeIsMaskedEvenWhenUnplugged() {
+        val st = SqlStore(testDriver())
+        val old = session(); st.insertSession(old.copy(receiverNode = 0x222))        // radio B recorded a session earlier
+        val ses = session(); st.insertSession(ses)
+        for (i in 0 until 3) st.insertObservation(obs(37.97 + i * 0.001, -122.03, ses.id, heard = "mt:!00000222", ms = 1_000L + i))
+        val sum = ready(st).summary(ses.id, day, ownNodes = emptySet(), nowMs = 5)!!     // B not connected now
+        assertTrue(sum.rows.all { it.heardFrom == "own_radio" })
+    }
+
+    @Test fun ownMeshCoreRadiosAreMaskedToo() {
+        // one of my MeshCore radios (node id from its 4 key bytes) heard directly by another of mine
+        val mine = meshsurvey.core.radio.MeshCoreIds.fromPrefix(byteArrayOf(0xa3.toByte(), 0xf1.toByte(), 0x9c.toByte(), 0x07))
+        val list = listOf(obs(37.99, -122.06, "x", heard = "mc:a3f19c07d2e4b5a6"), obs(37.99, -122.07, "x", heard = "mc:b4000000aa"))
+        val (rows, _) = Community.build(list, ShareSettings(), day, ownNodes = setOf(mine))
+        assertEquals(setOf("own_radio", "mc:b4000000"), rows.map { it.heardFrom }.toSet())
+    }
+
     @Test fun privacyFiltersRunBeforeThePayloadIsBuilt() {
         val s = ShareSettings(zones = listOf(zone, PrivacyZone(38.5, -121.5, 500.0, "Work")))
         val list = listOf(obs(37.97, -122.03, "x"), obs(37.97001, -122.03001, "x", snr = -9.0), obs(37.9501, -122.0001, "x"), obs(38.5, -121.5, "x"),
@@ -131,12 +158,13 @@ class CommunityTest {
         assertEquals(3, sheet.batches.size); assertEquals(700, sheet.batches.values.sum())             // 3 parts, each sent once
         assertEquals(ContributionStatus.UPLOADED, c.status(ses.id)!!.status)
         assertEquals("Already uploaded", c.upload(ses.id, day, emptySet(), 7, sheet::post))
-        // the same session imported on another device: the sheet recognises it, nothing is added
+        // the same session imported on another device is someone else's data: it is never offered for upload from there
         val other = SqlStore(testDriver())
         Bundle.import(Bundle.export(st, "devA", "t", 10), other, "devB", 11)
         assertEquals(ses.id, other.sessions().single().id)                                             // UUID preserved through export/import
         val c2 = ready(other)
-        assertTrue(c2.upload(ses.id, day, emptySet(), 12, sheet::post).startsWith("Uploaded: 0 of"))
+        assertNotNull(c2.summary(ses.id, day, emptySet(), 12)!!.ineligible)
+        assertTrue(c2.upload(ses.id, day, emptySet(), 12, sheet::post).startsWith("Not uploaded"))
         assertEquals(700, sheet.batches.values.sum())
         // withdrawal uses the private token; local data unchanged
         assertTrue(c.withdraw(ses.id, 13, sheet::post).startsWith("Withdrawn"))
