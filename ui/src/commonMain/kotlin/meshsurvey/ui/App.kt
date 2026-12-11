@@ -541,7 +541,7 @@ private fun PinDialog(req: PinRequest, close: () -> Unit) {
                 Text("Enter the PIN the radio shows on its screen now. Radios set to a random PIN show a new one for each pairing " +
                     "attempt; radios without a screen usually use 123456 unless changed.", fontSize = 12.sp)
                 androidx.compose.material3.OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(6) }, label = { Text("PIN") },
-                    singleLine = true, keyboardOptions = DoneKeyboard, keyboardActions = doneActions())
+                    singleLine = true, keyboardOptions = DigitsKeyboard, keyboardActions = doneActions())
                 Text("Pairing waits about a minute for this.", fontSize = 11.sp, color = Pal.muted)
             }
         },

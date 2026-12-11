@@ -298,7 +298,7 @@ fun MapScreen(model: UiModel) {
                         // Measure first, then draw the laid-out text: drawText(String) derives its width limit from the space
                         // left to the canvas edge, which is negative for a node near the right edge and crashed the app.
                         if (model.map.zoom >= 12 && nm != null && p.x + 10 < size.width && p.y > 0 && p.y < size.height) {
-                            val lay = textMeasurer.measure(nm.take(20), TextStyle(fontSize = 10.sp, color = Color.Black, background = Color(0xCCFFFFFF)))
+                            val lay = textMeasurer.measure(nm.take(20), TextStyle(fontSize = 12.sp, color = Color.Black, background = Color(0xCCFFFFFF)))
                             drawText(lay, topLeft = Offset(p.x + 10, p.y - 8))
                         }
                     }
@@ -322,7 +322,7 @@ fun MapScreen(model: UiModel) {
                 if (legend) Legend(model, f, data, Modifier.padding(bottom = 4.dp).heightIn(max = if (compact) 260.dp else 420.dp)
                     .verticalScroll(androidx.compose.foundation.rememberScrollState()))
                 if (data?.testsTruncated == true) Text("Showing the newest 50,000 map tests. Narrow the time filter for older tests.",
-                    modifier = Modifier.background(Pal.overlay).padding(4.dp), fontSize = 11.sp)
+                    modifier = Modifier.background(Pal.overlay).padding(4.dp), fontSize = 12.sp)
                 MapModeBar(model, Modifier.padding(bottom = 4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.FilledTonalButton(onClick = { legend = !legend },
@@ -332,10 +332,10 @@ fun MapScreen(model: UiModel) {
                     MapStatusPill(model)
                 }
                 if (data?.truncated == true) Text("Showing the latest ${MAP_OBS_LIMIT / 1000}k receptions — choose a shorter time range to see older data",
-                    fontSize = 11.sp, color = Pal.onOverlay, modifier = Modifier.padding(top = 4.dp).background(Pal.overlay, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+                    fontSize = 12.sp, color = Pal.onOverlay, modifier = Modifier.padding(top = 4.dp).background(Pal.overlay, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
             }
             data?.let { d -> if (d.pred != null) PredictionCard(model, d, Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 8.dp, end = 60.dp)) }
-            Text(model.tiles.attribution, fontSize = 10.sp, color = Color(0xFF222222), modifier = Modifier.align(Alignment.BottomEnd)
+            Text(model.tiles.attribution, fontSize = 12.sp, color = Color(0xFF222222), modifier = Modifier.align(Alignment.BottomEnd)
                 .background(Color(0xCCFFFFFF)).padding(horizontal = 4.dp))
         }
     }
@@ -461,7 +461,7 @@ private fun FilterBar(model: UiModel, presets: List<String>, onPrediction: () ->
                     Checkbox(g.onlyMyDevices, { set(model.mapFilter.copy(onlyMyDevices = it)) })
                     Text("Only remembered test targets", fontSize = 13.sp)
                 }
-                Text("Filters that hide receptions also hide \"surveyed, nothing heard\" cells, which would otherwise mislead.", fontSize = 11.sp, color = Pal.muted)
+                Text("Filters that hide receptions also hide \"surveyed, nothing heard\" cells, which would otherwise mislead.", fontSize = 12.sp, color = Pal.muted)
             }
         })
 }
@@ -503,36 +503,36 @@ fun Menu(label: String, items: List<Pair<String, () -> Unit>>) {
 private fun Legend(model: UiModel, f: MapFilter, d: MapData?, modifier: Modifier) {
     Column(modifier.widthIn(max = if (LocalCompact.current) 240.dp else 300.dp).background(Pal.overlay, RoundedCornerShape(6.dp)).padding(6.dp)) {
         if (f.protocol == null && d != null && d.heardCounts.keys.any { it.startsWith("mc:") } && d.heardCounts.keys.any { it.startsWith("mt:") })
-            Text("Both protocols shown: coverage only, not a like-for-like comparison", fontSize = 10.sp, color = Pal.warn)
+            Text("Both protocols shown: coverage only, not a like-for-like comparison", fontSize = 12.sp, color = Pal.warn)
         if (f.showHeard && d != null) {
-            Text("Heard directly from", fontSize = 11.sp)
+            Text("Heard directly from", fontSize = 12.sp)
             val groups = (f.heardGroups?.toList() ?: d.heardCounts.keys.toList()).take(8)
             groups.forEach { g -> LegendRow(argb(Heard.color(g)), Heard.label(g, d.known) + " · ${d.heardCounts[g] ?: 0}") }
-            if ((f.heardGroups?.size ?: d.heardCounts.size) > 8) Text("…", fontSize = 10.sp)
+            if ((f.heardGroups?.size ?: d.heardCounts.size) > 8) Text("…", fontSize = 12.sp)
         }
         if (f.showCommunity) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Community (trusted median SNR; orange outline = more awaiting review) · ${model.communityMapInfo}", fontSize = 10.sp, color = Pal.muted,
+            Text("Community (trusted median SNR; orange outline = more awaiting review) · ${model.communityMapInfo}", fontSize = 12.sp, color = Pal.muted,
                 modifier = Modifier.weight(1f, fill = false))
-            TextButton(onClick = { model.communityRefresh++ }) { Text("Refresh", fontSize = 11.sp) }
+            TextButton(onClick = { model.communityRefresh++ }) { Text("Refresh", fontSize = 12.sp) }
         }
-        if (f.showKnown) Text("▲ repeater  ■ other node, at its advertised position (grey = not heard directly yet)", fontSize = 10.sp, color = Pal.muted)
+        if (f.showKnown) Text("▲ repeater  ■ other node, at its advertised position (grey = not heard directly yet)", fontSize = 12.sp, color = Pal.muted)
         if (!f.showGrid) return@Column
         if (d?.cmp != null && f.compare) {
-            Text("Measured vs predicted (cells)", fontSize = 11.sp)
+            Text("Measured vs predicted (cells)", fontSize = 12.sp)
             PredictionCompare.CellClass.entries.forEach { LegendRow(argb(PredictionCompare.color(it)), it.label) }
-            Text("Outlined: SNR below −5 dB, RSSI reads high there", fontSize = 10.sp, color = Pal.muted)
+            Text("Outlined: SNR below −5 dB, RSSI reads high there", fontSize = 12.sp, color = Pal.muted)
             return@Column
         }
         val entries = if (f.metric == Metric.SNR)
             listOf(5.0 to "≥ 5 dB", 0.0 to "≥ 0", -7.0 to "≥ −7", -12.0 to "≥ −12", -99.0 to "< −12").map { argb(Scales.snr(it.first)) to it.second }
         else listOf(-80 to "≥ −90 dBm", -100 to "≥ −105", -110 to "≥ −115", -120 to "≥ −122", -130 to "< −122").map { argb(Scales.rssi(it.first)) to it.second }
-        Text("Best ${f.metric.name} in cell (measured)", fontSize = 11.sp)
+        Text("Best ${f.metric.name} in cell (measured)", fontSize = 12.sp)
         entries.forEach { (c, l) -> LegendRow(c, l) }
         LegendRow(argb(Scales.NOTHING_HEARD), "Surveyed, nothing heard")
         LegendRow(argb(Scales.TEST_OK), "Test reached B (ACK / NAK / B's log)")
         LegendRow(argb(Scales.TEST_NOT_RECEIVED), "Test not received (B was logging)")
         LegendRow(argb(Scales.TEST_NO_ACK), "No ACK after retries (delivery unknown)")
-        Text("No colour = no data collected", fontSize = 10.sp, color = Pal.muted)
+        Text("No colour = no data collected", fontSize = 12.sp, color = Pal.muted)
     }
 }
 
@@ -540,7 +540,7 @@ private fun Legend(model: UiModel, f: MapFilter, d: MapData?, modifier: Modifier
 private fun LegendRow(c: Color, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.padding(end = 4.dp).background(c, RoundedCornerShape(2.dp)).padding(6.dp))
-        Text(label, fontSize = 10.sp)
+        Text(label, fontSize = 12.sp)
     }
 }
 
@@ -558,14 +558,14 @@ private fun CellDialog(model: UiModel, grid: Grid, key: Long, f: MapFilter, data
         title = { Text("Cell ${f.cellM} m · ${fmt(b.centerLat, 5)}, ${fmt(b.centerLon, 5)}") },
         text = {
             Column {
-                if (data?.truncated == true) Text("The map loaded only the newest $MAP_OBS_LIMIT receptions in this range, so older ones are not counted here either.", fontSize = 11.sp, color = Pal.muted)
+                if (data?.truncated == true) Text("The map loaded only the newest $MAP_OBS_LIMIT receptions in this range, so older ones are not counted here either.", fontSize = 12.sp, color = Pal.muted)
                 if (cmp != null) {
                     Text("Prediction: ${cmp.cls.label}", color = argb(PredictionCompare.color(cmp.cls)), fontSize = 13.sp)
                     Text("Predicted ${cmp.predLo?.let { lo -> "${lo.toInt()}" + (cmp.predHi?.let { " to ${it.toInt()}" } ?: " or more") + " dBm" } ?: "nothing (below the planner's floor)"}" +
                         " · " + (cmp.medianRssi?.let { "measured median ${fmt(it, 0)} dBm from ${cmp.receptions} direct receptions" } ?: cmp.missingRssiDetail()) +
                         (cmp.residualDb?.let { " · difference ${if (it > 0) "+" else ""}${fmt(it, 1)} dB" } ?: "") +
                         (if (cmp.trackPoints > 0) " · ${cmp.trackPoints} track points while logging" else ""), fontSize = 12.sp)
-                    if (cmp.nearNoise) Text("Median SNR ${fmt(cmp.medianSnr!!, 1)} dB: near the noise floor, RSSI reads higher than the signal.", fontSize = 11.sp, color = Pal.warn)
+                    if (cmp.nearNoise) Text("Median SNR ${fmt(cmp.medianSnr!!, 1)} dB: near the noise floor, RSSI reads higher than the signal.", fontSize = 12.sp, color = Pal.warn)
                     HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 }
                 if (cell != null) {
@@ -578,7 +578,7 @@ private fun CellDialog(model: UiModel, grid: Grid, key: Long, f: MapFilter, data
                 }
                 Text("Relay byte = last byte of the relaying node's number (Meshtastic) or of the last repeater's key (MeshCore); " +
                     "it alone does not identify a node.",
-                    fontSize = 11.sp, color = Pal.muted)
+                    fontSize = 12.sp, color = Pal.muted)
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     items(obs) { o ->
@@ -589,12 +589,12 @@ private fun CellDialog(model: UiModel, grid: Grid, key: Long, f: MapFilter, data
                                     (if (o.protocol == "meshcore") " · MeshCore" else "") + (o.heardId?.let { " · heard from ${Heard.label(Heard.group(it), known)}" } ?: ""),
                                 fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                             val conf = ConfidenceRules.classify(o)
-                            Text(conf.cls.label + (if (conf.reasons.isEmpty()) "" else ": " + conf.reasons.joinToString("; ")), fontSize = 11.sp,
+                            Text(conf.cls.label + (if (conf.reasons.isEmpty()) "" else ": " + conf.reasons.joinToString("; ")), fontSize = 12.sp,
                                 color = when (conf.cls) { ConfidenceClass.VALID -> Pal.ok; ConfidenceClass.LIMITED -> Pal.warn; else -> Pal.bad })
                             Text("id ${o.packetId.toString(16)} · position ${o.fixSource?.lowercase() ?: "none"} ±${o.accuracyM?.let { fmt(it, 0) } ?: "?"} m, " +
                                 "age ${(o.positionAgeMs ?: o.fixAgeMs)?.let { a -> if (a >= 120_000) "${a / 60_000} min" else "${a / 1000} s" } ?: "?"} · ${o.preset ?: "preset ?"} · " +
                                 "${o.frequencyMhz?.let { fmt(it, 3) + " MHz " + (if (o.frequencySource == "CALCULATED") "calc." else "cfg.") } ?: "freq ?"} · ${o.source}" +
-                                (o.originDevice?.let { " · imported from $it" } ?: "") + (o.summary?.let { " · $it" } ?: ""), fontSize = 11.sp, color = Pal.muted)
+                                (o.originDevice?.let { " · imported from $it" } ?: "") + (o.summary?.let { " · $it" } ?: ""), fontSize = 12.sp, color = Pal.muted)
                         }
                     }
                 }
@@ -625,22 +625,22 @@ private fun PredictionCard(model: UiModel, d: MapData, modifier: Modifier) {
         if (!open) {
             d.cmp?.let { c -> Text("Heard in ${c.heardCells} cells · ${c.agrees} agree, ${c.stronger} stronger, ${c.weaker} weaker" +
                 (c.medianResidualDb?.let { r -> " · median ${if (r > 0) "+" else ""}${fmt(r, 1)} dB" } ?: "") +
-                (if (c.heardNoRssiCells > 0) " · ${c.heardNoRssiCells} more heard without RSSI" else ""), fontSize = 11.sp) }
+                (if (c.heardNoRssiCells > 0) " · ${c.heardNoRssiCells} more heard without RSSI" else ""), fontSize = 12.sp) }
             return@Column
         }
         val p = d.pred ?: return@Column
         Text("Bands ${p.levels.firstOrNull()?.toInt()} to ${p.levels.lastOrNull()?.toInt()} dBm, ${fmt(p.stepDb, 1)} dB apart · predicted received signal for one transmitter",
-            fontSize = 11.sp, color = Pal.muted)
+            fontSize = 12.sp, color = Pal.muted)
         val t = d.predTarget
         if (t == null) { Text("Choose which transmitter this prediction is for (Prediction… button) to compare it with your measurements.", fontSize = 12.sp); return@Column }
         Text("Transmitter: ${transmitterLabel(model, t, d.known)}", fontSize = 12.sp)
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            FilterChip(f.compare, { model.mapFilter = f.copy(compare = !f.compare) }, { Text("Colour tiles by comparison", fontSize = 11.sp) })
-            FilterChip(f.showBands, { model.mapFilter = f.copy(showBands = !f.showBands) }, { Text("Bands", fontSize = 11.sp) })
+            FilterChip(f.compare, { model.mapFilter = f.copy(compare = !f.compare) }, { Text("Colour tiles by comparison", fontSize = 12.sp) })
+            FilterChip(f.showBands, { model.mapFilter = f.copy(showBands = !f.showBands) }, { Text("Bands", fontSize = 12.sp) })
         }
-        d.cmp?.lines()?.forEach { Text("• $it", fontSize = 11.sp) }
+        d.cmp?.lines()?.forEach { Text("• $it", fontSize = 12.sp) }
         Text("RSSI measured by your radio vs the planner's predicted received signal. The planner's settings (antenna heights, gains, " +
-            "cable loss, clutter) and your receiver's antenna both shift the result.", fontSize = 10.sp, color = Pal.muted)
+            "cable loss, clutter) and your receiver's antenna both shift the result.", fontSize = 12.sp, color = Pal.muted)
     }
 }
 
@@ -693,10 +693,10 @@ private fun PredictionDialog(model: UiModel, onClose: () -> Unit) {
                     }
                 }
                 if (transmitters.isEmpty()) Text("No transmitter heard directly yet: comparisons use only receptions heard straight from the " +
-                    "predicted node (zero hops), because relayed copies say nothing about its own signal.", fontSize = 11.sp, color = Pal.muted)
+                    "predicted node (zero hops), because relayed copies say nothing about its own signal.", fontSize = 12.sp, color = Pal.muted)
                 HorizontalDivider()
                 Menu("Tolerance ±${f.toleranceDb.toInt()} dB", listOf(3.0, 6.0, 10.0).map { v -> "±${v.toInt()} dB" to { model.mapFilter = model.mapFilter.copy(toleranceDb = v) } })
-                Text("Measured RSSI inside the predicted range ± tolerance counts as agreeing. Use a small cell size (100–250 m).", fontSize = 11.sp, color = Pal.muted)
+                Text("Measured RSSI inside the predicted range ± tolerance counts as agreeing. Use a small cell size (100–250 m).", fontSize = 12.sp, color = Pal.muted)
             }
         })
 }
@@ -715,7 +715,7 @@ private fun NodePicker(model: UiModel, d: MapData, onClose: () -> Unit) {
         text = {
             Column {
                 Text("Receptions are grouped by the short ID the packet carries (MeshCore: first key byte; Meshtastic relays: last node-number " +
-                    "byte). Two nodes can share an ID; those are shown as \"possibly\".", fontSize = 11.sp, color = Pal.muted)
+                    "byte). Two nodes can share an ID; those are shown as \"possibly\".", fontSize = 12.sp, color = Pal.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { chosen = d.heardCounts.keys }) { Text("All") }
                     TextButton(onClick = { chosen = emptySet() }) { Text("None") }
@@ -758,7 +758,7 @@ private fun MapStatusPill(model: UiModel) {
         else -> meshsurvey.core.radio.RadioState.CONNECTING
     }
     val text = (if (radios.size > 1) "${radios.size} radios · " else "") + radioLabel(state) + " · " + gpsLabel(fix, model.engine, model)
-    Text(text, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+    Text(text, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         modifier = Modifier.widthIn(max = 220.dp).background(radioColor(state), RoundedCornerShape(10.dp))
             .clickable { model.tabRequest = Tab.SETUP }.padding(horizontal = 8.dp, vertical = 4.dp))
 }

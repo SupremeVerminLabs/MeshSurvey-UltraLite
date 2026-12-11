@@ -103,7 +103,7 @@ fun SettingsDialog(model: UiModel, onClose: () -> Unit) {
                     if (g.needsManual) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         OutlinedTextField(manualLat, { manualLat = it }, label = { Text("Lat") }, singleLine = true, keyboardOptions = DoneKeyboard, keyboardActions = doneActions(), modifier = Modifier.width(120.dp))
                         OutlinedTextField(manualLon, { manualLon = it }, label = { Text("Lon") }, singleLine = true, keyboardOptions = DoneKeyboard, keyboardActions = doneActions(), modifier = Modifier.width(120.dp))
-                        OutlinedTextField(manualAcc, { manualAcc = it }, label = { Text("± m (optional)") }, singleLine = true, keyboardOptions = DoneKeyboard, keyboardActions = doneActions(), modifier = Modifier.width(130.dp))
+                        OutlinedTextField(manualAcc, { manualAcc = it }, label = { Text("± m (optional)") }, singleLine = true, keyboardOptions = DecimalKeyboard, keyboardActions = doneActions(), modifier = Modifier.width(130.dp))
                     }
                 }
                 if (model.gpsOption?.id == RADIO_GPS_ID) (model.radioGpsEngine ?: engine).radioGps.heldPosition()?.let { h ->
