@@ -53,6 +53,7 @@ import meshsurvey.core.map.Grid
 import meshsurvey.core.map.Scales
 import meshsurvey.core.model.Observation
 import meshsurvey.core.model.TrackPoint
+import meshsurvey.core.model.TestRx
 import meshsurvey.core.proto.MeshEnums
 import meshsurvey.core.store.ObsFilter
 import meshsurvey.core.map.Heard
@@ -90,9 +91,16 @@ private class MapData(
     val cmp: PredictionCompare.Summary? = null,
     /** Only the most recent [MAP_OBS_LIMIT] receptions were loaded (the time range holds more). */
     val truncated: Boolean = false,
+    /** Test pings this device received that carried the sender's square. */
+    val pingSenders: List<TestRx> = emptyList(),
+    /** Active probes with a position, newest first. */
+    val probes: List<meshsurvey.core.probe.ProbeResult> = emptyList(),
 )
 
 const val MAP_OBS_LIMIT = 50_000
+/** TX heard back two-way: cyan, a hue the signal scale does not use. */
+private val TX_TWO_WAY = Color(0xFF00BCD4)
+private const val MAP_PING_LIMIT = 5_000
 
 fun argb(v: Long) = Color(v.toInt())
 
@@ -216,6 +224,14 @@ fun MapScreen(model: UiModel) {
                         val sz = Size((br.x - tl.x).coerceAtLeast(2f * u), (br.y - tl.y).coerceAtLeast(2f * u))
                         drawRect(col.copy(alpha = 0.45f), tl, sz)
                         if (c.direct > 0 && sz.width > 10 * u) drawRect(Color(0xFF0B3D0B), tl, sz, style = Stroke(2f * u))
+                        // what your probes got here, one corner each: cyan heard back (top-left), orange no ACK (top-right),
+                        // purple failed (bottom-right)
+                        if (sz.width > 8 * u) {
+                            val m = (sz.width / 3f).coerceIn(4f * u, 12f * u)
+                            if (c.txTwoWay > 0) drawRect(TX_TWO_WAY, tl, Size(m, m))
+                            if (c.txAckFailed > 0) drawRect(argb(Scales.TEST_NO_ACK), Offset(tl.x + sz.width - m, tl.y), Size(m, m))
+                            if (c.txFailed > 0) drawRect(argb(Scales.TEST_NOT_RECEIVED), Offset(tl.x + sz.width - m, tl.y + sz.height - m), Size(m, m))
+                        }
                     }
                     if (f.showCommunity) for (c in community) {
                         if (f.protocol != null && c.protocol != f.protocol) continue
@@ -250,6 +266,43 @@ fun MapScreen(model: UiModel) {
                         if (p.x < -10 * u || p.y < -10 * u || p.x > size.width + 10 * u || p.y > size.height + 10 * u) continue
                         val col = when (f.metric) { Metric.SNR -> o.snr?.let { argb(Scales.snr(it)) }; Metric.RSSI -> o.rssi?.let { argb(Scales.rssi(it)) } } ?: Color.Gray
                         drawCircle(col, 5f * u, p); drawCircle(Color.Black, 5f * u, p, style = Stroke(1f * u))
+                    }
+                    if (f.showProbes) {
+                        // Active probes: lines to the nodes that answered (when their position is known), then a dot
+                        // coloured by outcome: answered / nothing heard / failed / waiting.
+                        for (pr in d.probes.take(300)) {
+                            if (pr.outcome != meshsurvey.core.probe.ProbeOutcome.HEARD) continue
+                            val p = proj.toOffset(pr.lat ?: continue, pr.lon ?: continue)
+                            for (h in pr.heard) {
+                                val k = if (h.id.startsWith("mc:")) d.known.filter { it.protocol == "meshcore" && it.nodeId.startsWith(h.id.removePrefix("mc:")) && it.lat != null }.singleOrNull()
+                                    else d.known.firstOrNull { it.protocol == "meshtastic" && it.nodeId == h.id.removePrefix("mt:") && it.lat != null }
+                                k ?: continue
+                                val col = h.snr?.let { argb(Scales.snr(it)) } ?: Color.Gray
+                                drawLine(col.copy(alpha = 0.55f), p, proj.toOffset(k.lat!!, k.lon!!), 2f * u,
+                                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8f * u, 6f * u)))
+                            }
+                        }
+                        for (pr in d.probes) {
+                            val p = proj.toOffset(pr.lat ?: continue, pr.lon ?: continue)
+                            if (p.x < -10 * u || p.y < -10 * u || p.x > size.width + 10 * u || p.y > size.height + 10 * u) continue
+                            val col = when (pr.outcome) {
+                                meshsurvey.core.probe.ProbeOutcome.HEARD -> pr.heard.mapNotNull { it.snr }.maxOrNull()?.let { argb(Scales.snr(it)) } ?: argb(Scales.TEST_OK)
+                                meshsurvey.core.probe.ProbeOutcome.NONE -> argb(Scales.TEST_NOT_RECEIVED)
+                                meshsurvey.core.probe.ProbeOutcome.FAILED -> argb(Scales.TEST_NO_ACK)
+                                meshsurvey.core.probe.ProbeOutcome.PENDING -> argb(Scales.TEST_UNKNOWN)
+                            }
+                            drawCircle(Color.White, 7.5f * u, p); drawCircle(col, 6f * u, p)
+                        }
+                    }
+                    if (f.showPingSenders) for (t in d.pingSenders) {
+                        // "a ping sent from this square was heard here": the sender's ≈37 m square, coloured by how this device heard it
+                        val la = t.senderLat ?: continue; val lo = t.senderLon ?: continue
+                        val p = proj.toOffset(la, lo)
+                        if (p.x < -40 * u || p.y < -40 * u || p.x > size.width + 40 * u || p.y > size.height + 40 * u) continue
+                        val half = ((meshsurvey.core.community.Community.CELL_M / 2) / proj.metersPerPx(la)).toFloat().coerceAtLeast(5f * u)
+                        val col = when (f.metric) { Metric.SNR -> t.snr?.let { argb(Scales.snr(it)) }; Metric.RSSI -> t.rssi?.let { argb(Scales.rssi(it)) } } ?: Color.Gray
+                        drawRect(col.copy(alpha = 0.8f), Offset(p.x - half, p.y - half), androidx.compose.ui.geometry.Size(half * 2, half * 2))
+                        drawRect(Color.White, Offset(p.x - half, p.y - half), androidx.compose.ui.geometry.Size(half * 2, half * 2), style = Stroke(2f * u))
                     }
                     if (f.showHeard) {
                         // where each node was heard directly; with one node selected, lines to its advertised position
@@ -310,6 +363,7 @@ fun MapScreen(model: UiModel) {
                 data?.let { dd ->
                     dd.obs.forEach { o -> if (o.lat != null && o.lon != null) pts += o.lat!! to o.lon!! }
                     dd.track.forEach { pts += it.lat to it.lon }
+                    dd.probes.forEach { pr -> if (pr.lat != null && pr.lon != null) pts += pr.lat!! to pr.lon!! }
                 }
                 fix?.let { pts += it.lat to it.lon }
                 meshsurvey.core.map.MapViewMath.fit(pts, mapWpx, mapHpx)?.let {
@@ -334,7 +388,7 @@ fun MapScreen(model: UiModel) {
                     }
                     lastCentre = now
                 }
-                MapIconButton(MapIcon.LOCK, if (model.mapHold) "Held: map locked" else "Hold (lock the map)", on = model.mapHold) { model.mapHold = !model.mapHold }
+                MapIconButton(MapIcon.LOCK, if (model.mapHold) "Held: map and panel locked" else "Hold (lock map and panel)", on = model.mapHold) { model.mapHold = !model.mapHold }
                 MapIconButton(MapIcon.FIT, "Fit everything logged") { fitAll() }
                 MapIconButton(MapIcon.INFO, "Legend", on = legend) { legend = !legend }
             }
@@ -468,20 +522,26 @@ private fun load(model: UiModel, f: MapFilter): MapData {
     val grid = Grid(f.cellM.toDouble())
     // When filtering by signal quality or device, "nothing heard" cells would be misleading; omit track then.
     val trackForCells = if (f.minSnr != null || f.onlyMyDevices || f.preset != null || f.heardGroups != null) emptyList() else track
-    // Ultra Lite listens only: squares come from receptions and the track (no A/B tests or pings of its own).
-    val cells = Coverage.aggregate(grid, obs, trackForCells, emptyList())
+    // Squares come from receptions and the track, plus what this radio's own probes got (no A/B tests in Ultra Lite).
+    // TX outcomes in the squares come from every probe in range (the Probes layer only adds the dots and lines).
+    val allProbes = store.probes(from ?: 0L, to ?: Long.MAX_VALUE, MAP_PING_LIMIT)
+        .filter { it.lat != null && (f.protocol == null || it.kind.protocol.tag == f.protocol) && (f.maxAccuracyM == null || (it.accuracyM ?: Double.MAX_VALUE) <= f.maxAccuracyM!!) }
+    val cells = Coverage.addProbes(Coverage.aggregate(grid, obs, trackForCells, emptyList()), grid,
+        if (f.heardGroups != null) emptyList() else allProbes)
     val presets = store.sessions().filter { f.protocol == null || it.protocol == f.protocol }.mapNotNull { it.preset }.distinct()
     val known = store.knownNodes(f.protocol)
     val heard = store.heardGroupCounts(f.protocol)
-    val pid = f.predictionId ?: return MapData(grid, cells, obs, track, presets, known, heard, truncated = truncated)
-    val pred = model.prediction(pid) ?: return MapData(grid, cells, obs, track, presets, known, heard, truncated = truncated)
+    val ps = if (f.showPingSenders) store.mapPingSenders(from, to, MAP_PING_LIMIT) else emptyList()
+    val probes = if (f.showProbes) allProbes else emptyList()
+    val pid = f.predictionId ?: return MapData(grid, cells, obs, track, presets, known, heard, truncated = truncated, pingSenders = ps, probes = probes)
+    val pred = model.prediction(pid) ?: return MapData(grid, cells, obs, track, presets, known, heard, truncated = truncated, pingSenders = ps, probes = probes)
     val target = store.predictions().firstOrNull { it.id == pid }?.target
     val cmp = target?.let { t ->
         val tf = obsFilter(model, f).copy(heardGroups = if (t.startsWith("mc:")) setOf(t) else null, heardIds = if (t.startsWith("mt:")) setOf(t) else null,
             protocol = null, receiverNode = f.receiverNode)
         PredictionCompare.compare(pred, grid, store.observations(tf), track.filter { it.radioReady }, f.toleranceDb)
     }
-    return MapData(grid, cells, obs, track, presets, known, heard, pred, target, cmp, truncated)
+    return MapData(grid, cells, obs, track, presets, known, heard, pred, target, cmp, truncated, ps, probes)
 }
 
 @Composable
@@ -518,6 +578,8 @@ private fun layerItems(model: UiModel): List<Triple<String, Boolean, () -> Unit>
         Triple("Track", f.showTrack) { set(model.mapFilter.copy(showTrack = !model.mapFilter.showTrack)) },
         Triple("Known nodes", f.showKnown) { set(model.mapFilter.copy(showKnown = !model.mapFilter.showKnown)) },
         Triple("Heard from (per node)", f.showHeard) { set(model.mapFilter.copy(showHeard = !model.mapFilter.showHeard)) },
+        Triple("Pings heard (sender squares)", f.showPingSenders) { set(model.mapFilter.copy(showPingSenders = !model.mapFilter.showPingSenders)) },
+        Triple("Probes (pings, traceroutes)", f.showProbes) { set(model.mapFilter.copy(showProbes = !model.mapFilter.showProbes)) },
         Triple("GPS accuracy", f.showAccuracy) { set(model.mapFilter.copy(showAccuracy = !model.mapFilter.showAccuracy)) },
         Triple("Prediction bands", f.showBands) { set(model.mapFilter.copy(showBands = !model.mapFilter.showBands)) },
         Triple("Community squares", f.showCommunity) { set(model.mapFilter.copy(showCommunity = !model.mapFilter.showCommunity)) },
@@ -619,6 +681,13 @@ private fun Legend(model: UiModel, f: MapFilter, d: MapData?, modifier: Modifier
         entries.forEach { (c, l) -> LegendRow(c, l) }
         LegendRow(argb(Scales.NOTHING_HEARD), "Surveyed, nothing heard")
         Text("No colour = no data collected", fontSize = 12.sp, color = Pal.muted)
+        Text("Probe dots: answered (by signal), or", fontSize = 12.sp)
+        LegendRow(argb(Scales.TEST_NOT_RECEIVED), "Nothing heard back")
+        LegendRow(argb(Scales.TEST_NO_ACK), "Failed (not sent)")
+        Text("Corner marks: what your probes got there", fontSize = 12.sp)
+        LegendRow(TX_TWO_WAY, "top-left: heard back (two-way)")
+        LegendRow(argb(Scales.TEST_NO_ACK), "top-right: channel ping not repeated")
+        LegendRow(argb(Scales.TEST_NOT_RECEIVED), "bottom-right: failed (nothing back)")
     }
 }
 
@@ -660,6 +729,19 @@ private fun CellDialog(model: UiModel, grid: Grid, key: Long, f: MapFilter, data
                         "RSSI best ${cell.bestRssi ?: "–"} / median ${cell.medianRssi?.let { fmt(it, 0) } ?: "–"} dBm")
                     Text("Track points while radio connected: ${cell.trackReady}")
                     Text("GPS accuracy ${cell.bestAccuracyM?.let { fmt(it, 0) } ?: "?"}–${cell.worstAccuracyM?.let { fmt(it, 0) } ?: "?"} m", fontSize = 12.sp)
+                }
+                cell?.let { c -> if (c.txTwoWay + c.txAckFailed + c.txFailed > 0)
+                    Text("Sends here: ${c.txTwoWay} heard back · ${c.txAckFailed} not repeated · ${c.txFailed} failed", fontWeight = FontWeight.Bold) }
+                val cellProbes = remember(key, data) { data?.probes?.filter { p -> p.lat != null && p.lon != null && grid.key(p.lat!!, p.lon!!) == key } ?: emptyList() }
+                if (cellProbes.isNotEmpty()) {
+                    val top = remember(cellProbes) { meshsurvey.core.probe.ProbeMatch.strongest(cellProbes) }
+                    Text("Probes here: ${cellProbes.size} sent, ${cellProbes.count { it.outcome == meshsurvey.core.probe.ProbeOutcome.HEARD }} heard", fontWeight = FontWeight.Bold)
+                    if (top.isNotEmpty()) Text("Strongest answers:", fontSize = 13.sp)
+                    top.forEachIndexed { i, h ->
+                        Text("${i + 1}. ${Heard.label(Heard.group(h.id), known)}" + (h.snr?.let { " · SNR ${fmt(it, 1)} dB" } ?: "") +
+                            (h.remoteSnr?.let { " · they heard us ${fmt(it, 1)} dB" } ?: ""), fontSize = 13.sp)
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 }
                 Text("Relay byte = last byte of the relaying node's number (Meshtastic) or of the last repeater's key (MeshCore); " +
                     "it alone does not identify a node.",
@@ -892,14 +974,21 @@ private fun PhoneTopBar(model: UiModel, d: MapData?, open: String?, modifier: Mo
     }
 }
 
-/** The radio activity as a dot (green listening, amber connecting, red lost, grey no radio) with the GPS accuracy under it. */
+/**
+ * The radio activity as a dot (green listening, amber connecting or sending, red lost, grey no radio) with the GPS accuracy
+ * under it; a red ring while this app may transmit (experimental transmit on, RX-only off).
+ */
 @Composable
 private fun StatusDot(model: UiModel, onClick: () -> Unit) {
     val sv = stationView(model)
     val fix by model.engine.fix.collectAsState()
+    val expTx by model.station.shared.experimentalTx.collectAsState()
+    val rxOnly by model.station.shared.rxOnly.collectAsState()
+    val txAllowed = expTx && !rxOnly
     Column(Modifier.heightIn(min = Dimens.touch).background(Pal.overlay, RoundedCornerShape(24.dp)).clickable(onClick = onClick)
         .padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Box(Modifier.size(16.dp).padding(3.dp).background(activityColor(sv.activity), CircleShape))
+        Box(Modifier.size(16.dp).then(if (txAllowed) Modifier.border(2.dp, ChipColors.bad, CircleShape) else Modifier).padding(3.dp)
+            .background(activityColor(sv.activity), CircleShape))
         Text(fix?.accuracyM?.let { "±${it.toInt()} m" } ?: "no GPS", fontSize = 11.sp, color = Pal.onOverlay, maxLines = 1)
     }
 }
@@ -953,41 +1042,97 @@ private fun LayersSheet(model: UiModel, onPickNodes: () -> Unit) {
 }
 
 /**
- * Mode panel on the map, laid out like MeshSurvey's: Ultra Lite listens only, so the panel shows Passive, and a big STOP gets
- * its own full-width row whenever something is sending (another app's DM answers or a session started elsewhere). The Send
- * ping and Active modes of MeshSurvey are left out: they transmit, and traceroute wardriving comes back only after the
- * transmit-safety pass (docs/CHECKPOINT.md). STOP ends everything this app sends on every radio; logging continues.
+ * Mode bar on the map, like MeshMapper's: Passive (listen only), Ping (one private-channel ping from the radio shown), Active
+ * (a ping each interval, with a traceroute every other one when a target is set) and a big STOP whenever this app is sending.
+ * A one-radio feature: no second device needed. STOP ends everything this app sends on every radio; logging continues.
  */
 @Composable
 fun MapModeBar(model: UiModel, modifier: Modifier = Modifier) {
     // one keyed read of every radio (see stationView): the radio list changes while radios connect
     val sending = stationView(model).sending
-    val phone = LocalUiVariant.current == UiVariant.ANDROID
+    val expTx by model.station.shared.experimentalTx.collectAsState()
+    val rxOnly by model.station.shared.rxOnly.collectAsState()
+    val st by model.engine.probes.state.collectAsState()
     var msg by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(st.message) { if (st.message != null) msg = st.message }
+    fun ready(): String? = when {
+        rxOnly -> "RX-only is on: tap the RX-only chip to allow sending"
+        !expTx -> "Experimental transmit features are turned off"
+        st.channelSlot == null -> { model.tabRequest = Tab.PINGS; "Add the private \"meshsurvey\" channel first (Pings)" }
+        else -> null
+    }
     // a message from the panel fades after 10 s (a newer one restarts the wait)
     LaunchedEffect(msg) { if (msg != null) { delay(10_000); msg = null } }
+    val held = model.mapHold
     Column(modifier) {
-        msg?.let { Text(it, fontSize = 12.sp, color = Pal.onOverlay, modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
+        st.recent.firstOrNull()?.let { LastProbeCard(model, it, quiet = msg != null) }
+        val status = if (st.active) "Active (${st.profile.label}): ${st.activeNote ?: ""}" else null
+        (msg ?: status)?.let { Text(it, fontSize = 12.sp, color = Pal.onOverlay, modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
             .background(Pal.overlay, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) }
         // STOP gets its own full-width row while this app is sending, so it is never squeezed on a narrow phone or with large
         // system text. Hold never locks it.
-        if (sending) androidx.compose.material3.Button(onClick = { stopAll(model); msg = "Stopped: listening only" },
+        if (sending || st.active) androidx.compose.material3.Button(onClick = { stopAll(model); msg = "Stopped: listening only" },
             modifier = Modifier.padding(bottom = 4.dp).widthIn(max = 420.dp).fillMaxWidth().heightIn(min = 56.dp),
             colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = ChipColors.alarm, contentColor = Color.White),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)) {
             Text("■ STOP sending", fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1)
         }
+        // One panel: what this app sends. Hold locks it, except STOP.
         val cs = androidx.compose.material3.MaterialTheme.colorScheme
         Row(Modifier.background(Pal.overlay, RoundedCornerShape(16.dp)).padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.heightIn(min = if (phone) Dimens.touch else 36.dp).background(cs.primary, RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                Text("Passive · listening only", color = cs.onPrimary, fontSize = 13.sp, maxLines = 1)
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.background(cs.surface.copy(alpha = 0.35f), RoundedCornerShape(12.dp)).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                @Composable fun Seg(label: String, on: Boolean, enabled: Boolean, click: () -> Unit) =
+                    androidx.compose.material3.TextButton(onClick = click, enabled = enabled, modifier = Modifier.heightIn(min = Dimens.touch)
+                        .background(if (on) cs.primary else Color.Transparent, RoundedCornerShape(10.dp)),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = if (on) cs.onPrimary else Pal.onOverlay)) {
+                        Text(label, fontSize = 13.sp)
+                    }
+                Seg("Passive", !sending && !st.active, !held) { stopAll(model); msg = if (sending || st.active) "Stopped: listening only" else null }
+                Seg("Ping", false, !held && !rxOnly) { msg = ready() ?: model.engine.probes.ping() }
+                Seg(if (st.active) "Active ●" else "Active", st.active, !held && !rxOnly) {
+                    msg = if (st.active) { model.engine.probes.stopActive("Active stopped: listening only"); "Active stopped: listening only" }
+                        else ready() ?: model.engine.probes.startActive()
+                }
             }
         }
-        if (model.mapHold) Text("Held: map locked (tap the lock to release)", fontSize = 12.sp, color = Pal.onOverlay,
+        if (held) Text("Held: map and panel locked (tap the lock to release)", fontSize = 12.sp, color = Pal.onOverlay,
             modifier = Modifier.padding(top = 2.dp).background(Pal.overlay, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
     }
+}
+
+/**
+ * The newest probe, big and colour-coded so a result is obvious at a glance while driving, even inside a square that is already
+ * green: blue while listening (with a countdown), green HEARD, orange NOT HEARD, red FAILED. Large for 20 s after the result,
+ * then a one-line reminder. The "N s ago" and the probe time change with every new probe, so two results in a row are told apart.
+ */
+@Composable
+private fun LastProbeCard(model: UiModel, p: meshsurvey.core.probe.ProbeResult, quiet: Boolean = false) {
+    val clock = model.engine.clock
+    var now by remember { mutableStateOf(clock.wallMs()) }
+    LaunchedEffect(p.id, p.outcome) { while (true) { now = clock.wallMs(); kotlinx.coroutines.delay(500) } }
+    val ago = ((now - p.sentMs) / 1000).coerceAtLeast(0)
+    val pending = p.outcome == meshsurvey.core.probe.ProbeOutcome.PENDING
+    val (bg, head) = when (p.outcome) {
+        meshsurvey.core.probe.ProbeOutcome.PENDING -> Color(0xFF1565C0) to "LISTENING ${((p.kind.timeoutMs / 1000) - ago).coerceAtLeast(0)} s"
+        meshsurvey.core.probe.ProbeOutcome.HEARD -> ChipColors.good to "✓ HEARD"
+        meshsurvey.core.probe.ProbeOutcome.NONE -> ChipColors.busy to "✗ NOT HEARD"
+        meshsurvey.core.probe.ProbeOutcome.FAILED -> ChipColors.bad to "✗ FAILED"
+    }
+    val fresh = pending || ago <= p.kind.timeoutMs / 1000 + 20
+    var open by remember { mutableStateOf(false) }
+    if (open) ProbeDetailDialog(model, p) { open = false }
+    if (fresh) Column(Modifier.padding(bottom = 4.dp).widthIn(min = 220.dp, max = 420.dp).background(bg, RoundedCornerShape(10.dp))
+        .clickable { open = true }.padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Text(head, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+        Text(if (pending) "${p.kind.label} sent ${ago} s ago" else "${p.kind.label} · ${p.summary}", color = Color.White, fontSize = 14.sp)
+        if (!pending && p.heard.isNotEmpty() && p.kind != meshsurvey.core.probe.ProbeKind.MT_CHANNEL)
+            Text(p.heard.take(6).joinToString("  ") { h -> h.id.removePrefix("mc:").removePrefix("mt:") + (h.snr?.let { " ${kotlin.math.round(it * 10) / 10} dB" } ?: "") },
+                color = Color.White, fontSize = 12.sp)
+        Text("${ago} s ago · tap for names", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+    } else if (!quiet && ago < 120) Text("Last ${p.kind.label}: ${p.summary} (${if (ago < 120) "$ago s" else "${ago / 60} min"} ago)", fontSize = 12.sp, color = Pal.onOverlay,
+        modifier = Modifier.padding(top = 2.dp).clickable { open = true }.background(Pal.overlay, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
 }
 
 /** Stops everything this app transmits on every radio (automated tests, adaptive pings, beacon, DM answers). Logging continues. */

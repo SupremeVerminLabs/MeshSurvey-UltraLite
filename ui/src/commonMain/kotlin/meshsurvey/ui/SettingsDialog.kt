@@ -253,8 +253,9 @@ fun SettingsDialog(model: UiModel, onClose: () -> Unit) {
                             }
                             exportRow("Observations (CSV)", "every logged reception, for spreadsheets") { export("meshsurvey-observations.csv", "text/csv") { Csv.observations(engine.store.observations()) } }
                             exportRow("Tests (CSV)", "controlled-test sends and results") { export("meshsurvey-tests.csv", "text/csv") { Csv.tests(engine.store.testTx()) } }
-                            exportRow("Map data (GeoJSON)", "observations, track and tests for GIS tools") { export("meshsurvey.geojson", "application/geo+json") {
-                                GeoJson.export(engine.store.observations(), engine.store.track(), engine.store.testTx()) } }
+                            exportRow("Probes (CSV)", "pings and traceroutes with what answered") { export("meshsurvey-probes.csv", "text/csv") { Csv.probes(engine.store.probes(limit = Int.MAX_VALUE)) } }
+                            exportRow("Map data (GeoJSON)", "observations, track, tests and probes for GIS tools") { export("meshsurvey.geojson", "application/geo+json") {
+                                GeoJson.export(engine.store.observations(), engine.store.track(), engine.store.testTx(), engine.store.probes(limit = Int.MAX_VALUE)) } }
                             exportRow("Full bundle (JSON)", "everything, to import on another device") { export("meshsurvey-${engine.deviceId}.bundle.json", "application/json") {
                                 Bundle.export(engine.store, engine.deviceId, engine.appVersion, engine.clock.wallMs()) } }
                         }

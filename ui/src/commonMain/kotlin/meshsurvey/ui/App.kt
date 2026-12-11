@@ -57,7 +57,7 @@ import meshsurvey.core.model.Source
 import meshsurvey.core.radio.RadioState
 
 /** Ultra Lite tabs: the Test and Lab tabs of MeshSurvey are left out. */
-enum class Tab(val label: String) { SETUP("Setup"), MAP("Map"), MONITOR("Monitor"), HISTORY("History"), DUAL("Dual") }
+enum class Tab(val label: String) { SETUP("Setup"), MAP("Map"), MONITOR("Monitor"), HISTORY("History"), PINGS("Pings"), DUAL("Dual") }
 
 /** UI-wide state that outlives tab switches. */
 class UiModel(val station: Station, val platform: PlatformServices, scope: CoroutineScope) {
@@ -301,6 +301,7 @@ fun MeshSurveyApp(station: Station, platform: PlatformServices, runTickLoop: Boo
                         Tab.MAP -> MapScreen(model)
                         Tab.MONITOR -> MonitorScreen(model)
                         Tab.HISTORY -> HistoryScreen(model)
+                        Tab.PINGS -> PingsScreen(model)
                         Tab.DUAL -> DualScreen(model)
                     }
                 }
@@ -495,7 +496,8 @@ fun stationView(model: UiModel): StationView {
         val st = e.radioStatus.collectAsState().value.state
         val ab = e.abState.collectAsState().value
         val ref = e.referenceState.collectAsState().value
-        if (ab.autoRunning || ab.restartPin != null || ref.ackDms) sending = true
+        val active = e.probes.state.collectAsState().value.active
+        if (ab.autoRunning || ab.restartPin != null || ref.ackDms || active) sending = true
         val kind = when {
             st == RadioState.READY -> meshsurvey.core.status.StatusText.RadioView.Kind.READY
             st == RadioState.CONNECTING || st == RadioState.DOWNLOADING_CONFIG -> meshsurvey.core.status.StatusText.RadioView.Kind.CONNECTING
@@ -550,6 +552,11 @@ private fun TabIcon(t: Tab) {
             }
             Tab.MONITOR -> listOf(0.35f, 0.6f, 0.45f, 0.8f).forEachIndexed { i, v -> val x = 0.17f + i * 0.22f; line(x, 0.9f, x, 0.9f - v) }
             Tab.HISTORY -> { drawCircle(c, w * 0.4f, center, style = stroke); line(0.5f, 0.5f, 0.5f, 0.24f); line(0.5f, 0.5f, 0.7f, 0.6f) }
+            Tab.PINGS -> { // a ping going up from a radio, with echoes
+                line(0.5f, 0.9f, 0.5f, 0.55f); drawCircle(c, w * 0.06f, androidx.compose.ui.geometry.Offset(0.5f * w, 0.5f * h))
+                for (r in listOf(0.18f, 0.32f)) drawArc(c, 215f, 110f, false, androidx.compose.ui.geometry.Offset(w * (0.5f - r), h * (0.5f - r)),
+                    androidx.compose.ui.geometry.Size(w * 2 * r, h * 2 * r), style = stroke)
+            }
             Tab.DUAL -> { // two masts
                 for (x in listOf(0.28f, 0.72f)) { line(x, 0.9f, x, 0.25f); drawCircle(c, w * 0.07f, androidx.compose.ui.geometry.Offset(x * w, 0.2f * h)) }
                 line(0.12f, 0.9f, 0.88f, 0.9f)

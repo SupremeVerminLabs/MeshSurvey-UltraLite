@@ -5,7 +5,7 @@ Verification status keys: **Implemented** · **Compiled** (by a real compiler; s
 
 ## Unreleased: map screen brought in line with MeshSurvey (branch map-parity), 2026-12-11
 
-The map side now matches MeshSurvey's map as of 2026-12-11, without the parts that transmit or need a second node.
+The map side now matches MeshSurvey's map as of 2026-12-11, without the A/B testing that needs a second node.
 * **Phones (Android):** the map gets MeshSurvey's phone layout: a top row with Layers and Filters icons, the prediction chip,
   a status dot (tap for the full status) and Settings; an icon rail on the right with Centre (tap twice or hold to Follow),
   Hold, Fit and Legend; Layers, Filters and Prediction open as sheets over the map, and Back closes them. Back on another tab
@@ -14,13 +14,22 @@ The map side now matches MeshSurvey's map as of 2026-12-11, without the parts th
   drag the map; Hold locks the map against stray touches; Fit frames everything logged. The scale bar shows metric and imperial.
 * **Markers and lines are sized in dp**, so they look the same on every phone and on Windows (they were raw pixels).
 * **Status pill** says listening, connecting or connection lost, and why there is no GPS position when the phone says.
-* **Mode panel:** Passive (listening only) as before; STOP gets its own full-width row whenever something is sending.
+* **Mode panel:** Passive | Ping | Active, as in MeshSurvey; STOP gets its own full-width row whenever something is sending,
+  Active included.
+* **Pings and probes (owner's decision 2026-12-11: keep them):** MeshSurvey's active probes, Meshtastic only: a channel ping on
+  a private "meshsurvey" channel (added to a free slot only after you confirm, on the new Pings tab), traceroute to a node you
+  pick, and Active (a ping each interval, a traceroute every other one when a target is set; Liberal / Conservative / Custom).
+  The map gets the Probes layer (dots by outcome, dashed lines to answering nodes with a known position), the newest-probe card
+  (LISTENING / HEARD / NOT HEARD / FAILED), TX corner marks from your probes, probe details in a square's card, and the
+  "Pings heard (sender squares)" layer. Probes (CSV) export and probes in the GeoJSON map file. Database v13 (probe table), the
+  same as MeshSurvey's, so "Use MeshSurvey's data folder" opens MeshSurvey's current database again. Delete all also clears
+  probes. The MeshCore probe code comes along unchanged but is never reached: Ultra Lite refuses MeshCore radios.
 * **Keep the screen on** (Android, Settings → Appearance), for drives with the phone on a mount. Off by default.
-* **Left out on purpose:** A/B test markers and the "Tests" layer, the "Pings heard" layer and the "Only remembered test
-  targets" filter (all need a second node), probes and the Ping / Active modes (they transmit), the TX corner marks and
-  split MeshCore/Meshtastic squares, and on-device predictions (Site Planner import stays).
-* Core: `MapViewMath` (fit, scale bar) and `StatusText` copied from MeshSurvey with their tests.
-  **Implemented; not compiled locally (no Android SDK here); CI builds the apps. Not tried on a phone.**
+* **Left out on purpose:** A/B test markers and the "Tests" layer, the "Only remembered test targets" filter, split
+  MeshCore/Meshtastic squares and the protocol switch (Ultra Lite is Meshtastic only), and on-device predictions (Site Planner
+  import stays).
+* Core: `MapViewMath` (fit, scale bar), `StatusText`, the `probe` package, `Coverage` TX counts and their tests copied from MeshSurvey.
+  **Implemented; not compiled locally (no Android SDK here); CI builds the apps. Not tried on a phone or with a real radio.**
 
 ## Unreleased: GUI review fixes ported from MeshSurvey (branch gui-review-port)
 

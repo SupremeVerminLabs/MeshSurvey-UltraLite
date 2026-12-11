@@ -78,6 +78,8 @@ object Screens {
             Shot("phone-map-dark", 412, 892, 2f, Tab.MAP, ThemeMode.DARK),
             Shot("phone-map-prediction-dark", 412, 892, 2f, Tab.MAP, ThemeMode.DARK, prediction = true),
             Shot("phone-monitor-dark", 412, 892, 2f, Tab.MONITOR, ThemeMode.DARK),
+            Shot("phone-pings-dark", 412, 892, 2f, Tab.PINGS, ThemeMode.DARK),
+            Shot("desktop-pings-dark", 1280, 800, 1f, Tab.PINGS, ThemeMode.DARK),
             Shot("phone-setup-dark", 412, 892, 2f, Tab.SETUP, ThemeMode.DARK),
             Shot("phone-monitor-light", 412, 892, 2f, Tab.MONITOR, ThemeMode.LIGHT),
             Shot("desktop-map-dark", 1280, 800, 1f, Tab.MAP, ThemeMode.DARK, heard = true),
