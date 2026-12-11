@@ -47,6 +47,12 @@ interface PlatformServices {
     fun saveBytes(suggestedName: String, mime: String, bytes: ByteArray, done: (String?) -> Unit) = done(null)
     fun openText(done: (String?) -> Unit)
     /**
+     * Compass readings for the heading-up map: degrees from true north that the top of the screen (or, with the phone held
+     * upright, its back) faces, smoothed. Collect only while needed (the sensor runs while collected). Null where the device
+     * has no compass (Windows).
+     */
+    fun compassHeadings(): kotlinx.coroutines.flow.Flow<Float>? = null
+    /**
      * Lets the UI answer Bluetooth PIN requests during pairing (Windows; Android shows its own system dialog). [prompt]
      * gets the radio's name and an answer callback (null = cancel) and returns a function that closes the prompt.
      */

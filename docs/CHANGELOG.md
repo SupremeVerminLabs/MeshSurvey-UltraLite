@@ -3,6 +3,20 @@
 Verification status keys: **Implemented** · **Compiled** (by a real compiler; says where) · **Simulator tested** ·
 **Integration tested** · **Hardware tested** (physical radio; says which) · **Unverified**.
 
+## Unreleased: heading-up map and satellite background (branch map-heading-satellite), 2026-12-11
+
+Copied from MeshSurvey's branch map-heading-satellite (commit af31deb, not yet merged there), so both apps match.
+
+* **Heading up (map):** a new compass button on the phone map rail and a "Heading up" button on Windows turn the map so the way
+  you are going points up. Turning it on also turns Follow on. While moving (at least 1.5 m/s, fixes at least 8 m apart and
+  30 m accurate or better) the direction comes from the GPS track. When you stop, that direction is kept for 10 seconds, then
+  the phone compass takes over (Android rotation sensor with magnetic declination). Windows has no compass, so the map keeps the
+  last travel direction. Tap the button again for north up. Turning Follow off also turns heading up off.
+* **Satellite background:** Streets (OpenStreetMap, as before), Satellite (USGS The National Map aerial photos, lower 48 US
+  states including California) or Satellite + roads. Chosen in the phone Layers sheet or the Windows "Map:" menu, and remembered.
+  Public-domain USGS service, no key; credit "Imagery: USDA, USGS The National Map".
+  **Implemented; CI builds, runs the heading tests and renders two heading-up shots. Not tried on a phone.**
+
 ## Unreleased: map screen brought in line with MeshSurvey (branch map-parity), 2026-12-11
 
 The map side now matches MeshSurvey's map as of 2026-12-11, without the A/B testing that needs a second node.
