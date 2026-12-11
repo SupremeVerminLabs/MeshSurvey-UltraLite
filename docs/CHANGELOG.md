@@ -3,6 +3,22 @@
 Verification status keys: **Implemented** · **Compiled** (by a real compiler; says where) · **Simulator tested** ·
 **Integration tested** · **Hardware tested** (physical radio; says which) · **Unverified**.
 
+## Unreleased: community privacy and delete fixes from MeshSurvey (audit, branch audit-fixes)
+
+* **Community uploads:** brought over MeshSurvey's privacy fixes. Every radio that ever recorded a session here, and every
+  registered test device, is masked as "own_radio" even when it is not connected at upload time. Rows are sent sorted by square,
+  not in the order of travel. A session imported from another device's bundle is never offered for upload from here, and a
+  frozen upload is refused if it names one of your own radios.
+* **Deleting a session** now also removes the test pings sent and heard during it, its logging windows, and the squares saved
+  for its upload. An upload record is kept only when it can still be withdrawn, and "Community upload status" lists those
+  deleted-but-uploaded sessions with a Withdraw button.
+* **Delete all** is refused while a session or an A/B test is recording, also clears heard node names and positions,
+  predictions and the community map cache, and keeps only what a withdrawal needs from upload records. When Ultra Lite uses
+  MeshSurvey's shared data folder (Windows), the confirmation says that MeshSurvey's log is deleted too.
+* **Mesh doctor:** the relayed share counts only packets that report a hop count (same change as MeshSurvey).
+* The `Store` interface had one implementation and is gone; the store code is now the same file as MeshSurvey's.
+  **Implemented; the common core tests pass locally (371); the screens are compiled by CI only; not tried on a phone.**
+
 ## Unreleased: community numbers described as what they are (review item 9, same change as MeshSurvey, branch review-9-terms)
 
 * **Community squares, wording only:** `n` is now described as the effective reception count (after the per-contributor cap,

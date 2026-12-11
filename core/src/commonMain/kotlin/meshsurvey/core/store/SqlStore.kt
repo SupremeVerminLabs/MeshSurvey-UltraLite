@@ -219,7 +219,7 @@ object Schema {
 /** SQL form of [meshsurvey.core.map.Heard.group]: MeshCore by first key byte, Meshtastic by last node-number byte. */
 private const val HEARD_GROUP_SQL = "(CASE WHEN heard_id LIKE 'mc:%' THEN substr(heard_id,1,5) ELSE 'mt:~' || substr(heard_id,-2) END)"
 
-class SqlStore(private val db: SqlDriver) : Store {
+class SqlStore(private val db: SqlDriver) {
 
     init { migrate() }
 
@@ -245,7 +245,7 @@ class SqlStore(private val db: SqlDriver) : Store {
 
     // ---------------- sessions ----------------
 
-    override fun insertSession(s: SurveySession) {
+    fun insertSession(s: SurveySession) {
         db.execute("""INSERT OR IGNORE INTO survey_session(id,started_ms,ended_ms,status,receiver_node,link_kind,firmware,preset,region,source,duplicates_suppressed,notes,
             profile_id,hw_model,tx_power_dbm,frequency_mhz,frequency_source,origin_device,protocol)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -254,11 +254,11 @@ class SqlStore(private val db: SqlDriver) : Store {
                 o(s.originDevice), s.protocol))
     }
 
-    override fun endSession(id: String, endedMs: Long, status: SessionStatus) {
+    fun endSession(id: String, endedMs: Long, status: SessionStatus) {
         db.execute("UPDATE survey_session SET ended_ms=?, status=? WHERE id=? AND origin_device=''", listOf(endedMs, status.name, id))
     }
 
-    override fun sessions(): List<SurveySession> = db.query(
+    fun sessions(): List<SurveySession> = db.query(
         "SELECT id,started_ms,ended_ms,status,receiver_node,link_kind,firmware,preset,region,source,duplicates_suppressed,notes," +
             "profile_id,hw_model,tx_power_dbm,frequency_mhz,frequency_source,origin_device,protocol FROM survey_session ORDER BY started_ms DESC"
     ) { r ->
@@ -269,20 +269,20 @@ class SqlStore(private val db: SqlDriver) : Store {
 
     // ---------------- equipment profiles ----------------
 
-    override fun upsertProfile(p: meshsurvey.core.model.EquipmentProfile) {
+    fun upsertProfile(p: meshsurvey.core.model.EquipmentProfile) {
         db.execute("""INSERT OR REPLACE INTO equipment_profile(id,origin_device,name,fields,created_ms,updated_ms,deleted) VALUES(?,?,?,?,?,?,0)""",
             listOf(p.id, o(p.originDevice), p.name, meshsurvey.core.model.EquipmentCodec.encode(p), p.createdMs, p.updatedMs))
     }
 
-    override fun deleteProfile(id: String) {
+    fun deleteProfile(id: String) {
         db.execute("UPDATE equipment_profile SET deleted=1 WHERE id=? AND origin_device=''", listOf(id))
     }
 
-    override fun profiles(includeDeleted: Boolean): List<meshsurvey.core.model.EquipmentProfile> = db.query(
+    fun profiles(includeDeleted: Boolean = false): List<meshsurvey.core.model.EquipmentProfile> = db.query(
         "SELECT fields, origin_device FROM equipment_profile" + (if (includeDeleted) "" else " WHERE deleted=0") + " ORDER BY name"
     ) { r -> meshsurvey.core.model.EquipmentCodec.decode(r.string(0)!!, un(r.string(1))) }.filterNotNull()
 
-    override fun recoverInterrupted(nowMs: Long): Int = db.transaction {
+    fun recoverInterrupted(nowMs: Long): Int = db.transaction {
         // end time = last thing we logged for that session, if any
         val n = db.execute("""UPDATE survey_session SET status='INTERRUPTED',
             ended_ms=COALESCE((SELECT MAX(rx_ms) FROM observation WHERE session_id=survey_session.id),
@@ -302,7 +302,7 @@ class SqlStore(private val db: SqlDriver) : Store {
 
     // ---------------- observations ----------------
 
-    override fun insertObservation(o: Observation): Long = db.insert(
+    fun insertObservation(o: Observation): Long = db.insert(
         """INSERT OR IGNORE INTO observation(session_id,receiver_node,rx_ms,node_rx_time,lat,lon,accuracy_m,fix_age_ms,rssi,snr,packet_id,
             from_node,to_node,channel,portnum,type,status,hop_start,hop_limit,hops_away,relay_byte,payload_len,preset,region,frequency_mhz,
             summary,source,origin_device,frequency_source,fix_source,position_age_ms,protocol,heard_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -333,7 +333,7 @@ class SqlStore(private val db: SqlDriver) : Store {
         return if (w.isEmpty()) "1" else w.joinToString(" AND ")
     }
 
-    override fun observations(f: ObsFilter): List<Observation> {
+    fun observations(f: ObsFilter = ObsFilter()): List<Observation> {
         val args = ArrayList<Any?>()
         val sql = """SELECT id,session_id,receiver_node,rx_ms,node_rx_time,lat,lon,accuracy_m,fix_age_ms,rssi,snr,packet_id,from_node,to_node,
             channel,portnum,type,status,hop_start,hop_limit,hops_away,relay_byte,payload_len,preset,region,frequency_mhz,summary,source,origin_device,
@@ -427,11 +427,43 @@ class SqlStore(private val db: SqlDriver) : Store {
     fun deleteSession(id: String): Boolean = db.transaction {
         val active = db.query("SELECT COUNT(*) FROM survey_session WHERE id=? AND status='ACTIVE' AND origin_device=''", listOf(id)) { it.int(0) ?: 0 }.first()
         if (active > 0) return@transaction false
+        // the session's time span and owner, for the rows that are not tied to it by id (A/B tests, logging windows)
+        val span = db.query("SELECT started_ms, COALESCE(ended_ms, started_ms), origin_device, receiver_node FROM survey_session WHERE id=?", listOf(id)) {
+            SessionSpan(it.long(0)!!, it.long(1)!!, it.string(2).orEmpty(), it.long(3))
+        }.firstOrNull()
         db.execute("DELETE FROM observation WHERE session_id=?", listOf(id))
         db.execute("DELETE FROM track_point WHERE session_id=?", listOf(id))
         db.execute("DELETE FROM clock_event WHERE session_id=?", listOf(id))
         db.execute("DELETE FROM probe WHERE session_id=?", listOf(id))
+        db.execute("DELETE FROM test_rx WHERE ref_session_id=?", listOf(id))
+        if (span != null) {
+            val (from, to, origin, rx) = span
+            // test pings sent and heard on this device during the session carry exact positions too
+            db.execute("DELETE FROM test_tx WHERE origin_device=? AND sent_ms BETWEEN ? AND ?", listOf(origin, from, to))
+            db.execute("DELETE FROM test_rx WHERE origin_device=? AND rx_ms BETWEEN ? AND ?", listOf(origin, from, to))
+            db.execute("""DELETE FROM test_session WHERE origin_device=? AND started_ms BETWEEN ? AND ?
+                AND NOT EXISTS (SELECT 1 FROM test_tx t WHERE t.test_session_id=test_session.id AND t.origin_device=test_session.origin_device)
+                AND NOT EXISTS (SELECT 1 FROM test_rx r WHERE r.test_session_id=test_session.id AND r.origin_device=test_session.origin_device)""",
+                listOf(origin, from, to))
+            if (rx != null) db.execute("DELETE FROM logging_window WHERE origin_device=? AND receiver_node=? AND start_ms>=? AND end_ms<=?",
+                listOf(origin, rx, from, to))
+        }
+        forgetUploadContents("session_id=?", listOf(id))
         db.execute("DELETE FROM survey_session WHERE id=?", listOf(id)) > 0
+    }
+
+    private data class SessionSpan(val from: Long, val to: Long, val origin: String, val rx: Long?)
+
+    /**
+     * Upload records of deleted data keep only what a withdrawal needs (destination, session key, token, receipt, status); the
+     * frozen upload parts (the squares that were sent) are dropped, and records that cannot be withdrawn are removed.
+     */
+    private fun forgetUploadContents(where: String, args: List<Any?>) {
+        db.execute("DELETE FROM contribution WHERE ($where) AND (delete_token IS NULL OR status='WITHDRAWN')", args)
+        // an upload interrupted mid-way (app killed) can never resume once its session is gone: show it as what it is, so it
+        // stays withdrawable (a part may be on the server even with no reply saved)
+        db.execute("UPDATE contribution SET status=CASE WHEN acked<>'' THEN 'PARTIAL' ELSE 'FAILED' END WHERE ($where) AND status IN ('PENDING','UPLOADING')", args)
+        db.execute("UPDATE contribution SET parts_json=NULL, acked='' WHERE $where", args)
     }
 
     // ---------------- coverage predictions ----------------
@@ -464,17 +496,17 @@ class SqlStore(private val db: SqlDriver) : Store {
         }.toMap()
     }
 
-    override fun countObservations(f: ObsFilter): Int {
+    fun countObservations(f: ObsFilter = ObsFilter()): Int {
         val args = ArrayList<Any?>()
         return db.query("SELECT COUNT(*) FROM observation WHERE ${where(f, args)}", args) { it.int(0) ?: 0 }.first()
     }
 
-    override fun insertTrack(t: TrackPoint): Long = db.insert(
+    fun insertTrack(t: TrackPoint): Long = db.insert(
         "INSERT OR IGNORE INTO track_point(session_id,ms,lat,lon,accuracy_m,radio_ready,source,origin_device) VALUES(?,?,?,?,?,?,?,?)",
         listOf(t.sessionId, t.ms, t.lat, t.lon, t.accuracyM, b(t.radioReady), t.source.name, o(t.originDevice))
     )
 
-    override fun track(fromMs: Long?, toMs: Long?, sessionId: String?): List<TrackPoint> {
+    fun track(fromMs: Long? = null, toMs: Long? = null, sessionId: String? = null): List<TrackPoint> {
         val w = ArrayList<String>(); val a = ArrayList<Any?>()
         fromMs?.let { w += "ms >= ?"; a += it }
         toMs?.let { w += "ms < ?"; a += it }
@@ -486,31 +518,31 @@ class SqlStore(private val db: SqlDriver) : Store {
         }
     }
 
-    override fun insertWindow(w: LoggingWindow) {
+    fun insertWindow(w: LoggingWindow) {
         db.execute("INSERT OR REPLACE INTO logging_window(start_ms,end_ms,origin_device,receiver_node) VALUES(?,?,?,?)",
             listOf(w.startMs, w.endMs, o(w.originDevice), w.receiverNode ?: -1L))
     }
 
-    override fun windows(originDevice: String?): List<LoggingWindow> =
+    fun windows(originDevice: String? = null): List<LoggingWindow> =
         db.query("SELECT start_ms,end_ms,origin_device,receiver_node FROM logging_window WHERE origin_device=? ORDER BY start_ms", listOf(o(originDevice))) {
             LoggingWindow(it.long(0)!!, it.long(1)!!, un(it.string(2)), it.long(3)?.takeIf { n -> n != -1L })
         }
 
-    override fun allWindows(): List<LoggingWindow> =
+    fun allWindows(): List<LoggingWindow> =
         db.query("SELECT start_ms,end_ms,origin_device,receiver_node FROM logging_window ORDER BY start_ms", emptyList()) {
             LoggingWindow(it.long(0)!!, it.long(1)!!, un(it.string(2)), it.long(3)?.takeIf { n -> n != -1L })
         }
 
     // ---------------- A/B ----------------
 
-    override fun upsertTestDevice(d: TestDevice) {
+    fun upsertTestDevice(d: TestDevice) {
         db.execute("INSERT OR REPLACE INTO test_device(node_num,label,added_ms) VALUES(?,?,?)", listOf(d.nodeNum, d.label, d.addedMs))
     }
-    override fun removeTestDevice(nodeNum: Long) { db.execute("DELETE FROM test_device WHERE node_num=?", listOf(nodeNum)) }
-    override fun testDevices(): List<TestDevice> =
+    fun removeTestDevice(nodeNum: Long) { db.execute("DELETE FROM test_device WHERE node_num=?", listOf(nodeNum)) }
+    fun testDevices(): List<TestDevice> =
         db.query("SELECT node_num,label,added_ms FROM test_device ORDER BY label") { TestDevice(it.long(0)!!, it.string(1)!!, it.long(2)!!) }
 
-    override fun insertTestSession(s: TestSession) {
+    fun insertTestSession(s: TestSession) {
         db.execute("""INSERT OR IGNORE INTO test_session(id,role,mode,peer_node,local_node,started_ms,ended_ms,interval_s,duration_s,end_reason,source,origin_device,preset,delivery_mode,
             participation,ref_code,air_util_tx_start,ch_util_start,air_util_tx_end,ch_util_end,planned_end_ms)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -519,18 +551,18 @@ class SqlStore(private val db: SqlDriver) : Store {
                 s.airUtilTxStart, s.chUtilStart, s.airUtilTxEnd, s.chUtilEnd, s.plannedEndMs))
     }
 
-    override fun endTestSession(id: String, endedMs: Long, reason: String) {
+    fun endTestSession(id: String, endedMs: Long, reason: String) {
         db.execute("UPDATE test_session SET ended_ms=?, end_reason=? WHERE id=? AND origin_device='' AND ended_ms IS NULL", listOf(endedMs, reason, id))
     }
 
-    override fun findTestTxByPacketId(packetId: Long, sinceMs: Long): TestTx? =
+    fun findTestTxByPacketId(packetId: Long, sinceMs: Long): TestTx? =
         testTxWhere("WHERE packet_id=? AND origin_device='' AND sent_ms >= ?", listOf(packetId, sinceMs)).lastOrNull()
 
-    override fun insertClockEvent(e: ClockEvent) {
+    fun insertClockEvent(e: ClockEvent) {
         db.execute("INSERT INTO clock_event(wall_ms,kind,magnitude_ms,session_id) VALUES(?,?,?,?)", listOf(e.wallMs, e.kind.name, e.magnitudeMs, e.sessionId))
     }
 
-    override fun clockEvents(sessionId: String?): List<ClockEvent> {
+    fun clockEvents(sessionId: String? = null): List<ClockEvent> {
         val a = ArrayList<Any?>()
         val w = sessionId?.let { a += it; "WHERE session_id=?" } ?: ""
         return db.query("SELECT id,wall_ms,kind,magnitude_ms,session_id FROM clock_event $w ORDER BY wall_ms", a) {
@@ -538,7 +570,7 @@ class SqlStore(private val db: SqlDriver) : Store {
         }
     }
 
-    override fun testSessions(): List<TestSession> = db.query(
+    fun testSessions(): List<TestSession> = db.query(
         """SELECT id,role,mode,peer_node,local_node,started_ms,ended_ms,interval_s,duration_s,end_reason,source,origin_device,preset,delivery_mode,
             participation,ref_code,air_util_tx_start,ch_util_start,air_util_tx_end,ch_util_end,planned_end_ms FROM test_session ORDER BY started_ms DESC"""
     ) { r ->
@@ -549,11 +581,11 @@ class SqlStore(private val db: SqlDriver) : Store {
     }
 
     /** Records radio-reported airtime at session end (A) and closes it. */
-    override fun setTestSessionAirtimeEnd(id: String, airUtilTx: Double?, chUtil: Double?) {
+    fun setTestSessionAirtimeEnd(id: String, airUtilTx: Double?, chUtil: Double?) {
         db.execute("UPDATE test_session SET air_util_tx_end=?, ch_util_end=? WHERE id=? AND origin_device=''", listOf(airUtilTx, chUtil, id))
     }
 
-    override fun insertTestTx(t: TestTx): Long = db.insert(
+    fun insertTestTx(t: TestTx): Long = db.insert(
         """INSERT OR IGNORE INTO test_tx(test_session_id,seq,sent_ms,packet_id,to_node,from_node,lat,lon,accuracy_m,fix_age_ms,want_ack,status,status_ms,routing_error,source,origin_device,
             delivery_mode,hop_limit,preset,frequency_mhz,frequency_source,airtime_ms)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -592,11 +624,11 @@ class SqlStore(private val db: SqlDriver) : Store {
         )
     }
 
-    override fun updateTestTx(id: Long, status: TxStatus, statusMs: Long, routingError: String?) {
+    fun updateTestTx(id: Long, status: TxStatus, statusMs: Long, routingError: String?) {
         db.execute("UPDATE test_tx SET status=?, status_ms=?, routing_error=? WHERE id=?", listOf(status.name, statusMs, routingError, id))
     }
 
-    override fun testTx(sessionId: String?): List<TestTx> {
+    fun testTx(sessionId: String? = null): List<TestTx> {
         val a = ArrayList<Any?>()
         val w = sessionId?.let { a += it; "WHERE test_session_id=?" } ?: ""
         return testTxWhere(w, a)
@@ -619,7 +651,7 @@ class SqlStore(private val db: SqlDriver) : Store {
         }
     }
 
-    override fun insertTestRx(r: TestRx): Boolean = db.execute(
+    fun insertTestRx(r: TestRx): Boolean = db.execute(
         """INSERT OR IGNORE INTO test_rx(test_session_id,seq,from_node,to_node,packet_id,rx_ms,sender_time_s,rssi,snr,hop_start,hop_limit,relay_byte,lat,lon,accuracy_m,source,origin_device,
             preset,frequency_mhz,frequency_source,ref_session_id,sender_lat,sender_lon)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -628,7 +660,7 @@ class SqlStore(private val db: SqlDriver) : Store {
             r.senderLat, r.senderLon)
     ) > 0
 
-    override fun testRx(sessionId: String?): List<TestRx> {
+    fun testRx(sessionId: String? = null): List<TestRx> {
         val a = ArrayList<Any?>()
         val w = sessionId?.let { a += it; "WHERE test_session_id=?" } ?: ""
         return testRxWhere(w, a, "ORDER BY rx_ms")
@@ -652,30 +684,30 @@ class SqlStore(private val db: SqlDriver) : Store {
 
     // ---------------- node names (local display only, never uploaded) ----------------
 
-    override fun upsertNodeName(num: Long, longName: String?, shortName: String?, role: String?, nowMs: Long) {
+    fun upsertNodeName(num: Long, longName: String?, shortName: String?, role: String?, nowMs: Long) {
         db.execute("""INSERT INTO node_name(node_num,long_name,short_name,role,updated_ms) VALUES(?,?,?,?,?)
             ON CONFLICT(node_num) DO UPDATE SET long_name=COALESCE(excluded.long_name,long_name),
             short_name=COALESCE(excluded.short_name,short_name), role=COALESCE(excluded.role,role), updated_ms=excluded.updated_ms""",
             listOf(num, longName, shortName, role, nowMs))
     }
 
-    override fun nodeNames(): Map<Long, NodeName> =
+    fun nodeNames(): Map<Long, NodeName> =
         db.query("SELECT node_num,long_name,short_name,role FROM node_name") { NodeName(it.long(0)!!, it.string(1), it.string(2), it.string(3)) }
             .associateBy { it.num }
 
     // ---------------- temporary preset changes ----------------
 
-    override fun insertPresetChange(c: PresetChange): Long = db.insert(
+    fun insertPresetChange(c: PresetChange): Long = db.insert(
         """INSERT INTO preset_change(node_num,created_ms,original_raw,temp_raw,original_preset,target_preset,status,status_ms,auto_restore,note)
             VALUES(?,?,?,?,?,?,?,?,?,?)""",
         listOf(c.nodeNum, c.createdMs, c.originalRaw.toHex(), c.tempRaw.toHex(), c.originalPreset, c.targetPreset, c.status.name, c.statusMs,
             b(c.autoRestore), c.note))
 
-    override fun updatePresetChange(id: Long, status: PresetChangeStatus, statusMs: Long, note: String?) {
+    fun updatePresetChange(id: Long, status: PresetChangeStatus, statusMs: Long, note: String?) {
         db.execute("UPDATE preset_change SET status=?, status_ms=?, note=COALESCE(?, note) WHERE id=?", listOf(status.name, statusMs, note, id))
     }
 
-    override fun presetChanges(): List<PresetChange> = db.query(
+    fun presetChanges(): List<PresetChange> = db.query(
         "SELECT id,node_num,created_ms,original_raw,temp_raw,original_preset,target_preset,status,status_ms,auto_restore,note FROM preset_change ORDER BY id"
     ) { r ->
         PresetChange(r.long(0)!!, r.long(1)!!, r.long(2)!!, r.string(3)!!.hexToBytes()!!, r.string(4)!!.hexToBytes()!!, r.string(5), r.string(6)!!,
@@ -684,23 +716,48 @@ class SqlStore(private val db: SqlDriver) : Store {
 
     // ---------------- imports ----------------
 
-    override fun findImport(sha256: String): ImportRecord? =
+    fun findImport(sha256: String): ImportRecord? =
         db.query("SELECT sha256,imported_ms,origin_device,kind,rows FROM import_record WHERE sha256=?", listOf(sha256)) {
             ImportRecord(it.string(0)!!, it.long(1)!!, it.string(2), it.string(3)!!, it.int(4)!!)
         }.firstOrNull()
 
-    override fun insertImport(r: ImportRecord) {
+    fun insertImport(r: ImportRecord) {
         db.execute("INSERT INTO import_record(sha256,imported_ms,origin_device,kind,rows) VALUES(?,?,?,?,?)",
             listOf(r.sha256, r.importedMs, r.originDevice, r.kind, r.rows))
     }
 
-    override fun <T> transaction(block: () -> T): T = db.transaction(block)
+    fun <T> transaction(block: () -> T): T = db.transaction(block)
 
-    override fun clearAll() {
-        db.transaction {
-            listOf("observation", "track_point", "logging_window", "survey_session", "test_session", "test_tx", "test_rx", "import_record", "clock_event", "probe")
-                .forEach { db.execute("DELETE FROM $it") }
-        }
+    /**
+     * Deletes everything logged or heard: receptions, tracks, tests, probes, heard node names and positions, predictions, the
+     * community map cache, finished preset changes. Kept: settings, equipment profiles, test-device labels, a preset change whose
+     * restore is not confirmed (the original radio config is needed to restore it), and upload records reduced to what a
+     * withdrawal needs (see [forgetUploadContents]). Refused (false, nothing removed) while a survey session or an A/B test
+     * is recording: its rows would be deleted while the logger keeps writing under them.
+     */
+    /** Counts successful [clearAll] calls, so in-memory caches of what was written (node names) know to start over. */
+    var clearCount = 0
+        private set
+
+    fun clearAll(): Boolean = db.transaction {
+        val recording = db.query("""SELECT (SELECT COUNT(*) FROM survey_session WHERE status='ACTIVE' AND origin_device='') +
+            (SELECT COUNT(*) FROM test_session WHERE ended_ms IS NULL AND origin_device='')""") { it.int(0) ?: 0 }.first()
+        if (recording > 0) return@transaction false
+        listOf("observation", "track_point", "logging_window", "survey_session", "test_session", "test_tx", "test_rx", "import_record",
+            "clock_event", "probe", "known_node", "node_name", "prediction", "community_cache")
+            .forEach { db.execute("DELETE FROM $it") }
+        db.execute("DELETE FROM preset_change WHERE status='RESTORED'")
+        forgetUploadContents("1=1", emptyList())
+        clearCount++
+        true
     }
+
+    /** Node numbers of this device's own radios: every radio that recorded a session here, and the registered test devices. */
+    fun ownRadioNodes(): Set<Long> = db.query("""SELECT receiver_node FROM survey_session WHERE origin_device='' AND receiver_node IS NOT NULL
+        UNION SELECT node_num FROM test_device""") { it.long(0) }.filterNotNull().toSet()
+
+    /** Upload records whose session no longer exists here and that can still be withdrawn from the server. */
+    fun orphanContributions(destination: String): List<meshsurvey.core.community.Contribution> =
+        contributions(destination).values.let { all -> val ids = sessions().map { it.id }.toSet(); all.filter { it.sessionId !in ids } }
 }
 

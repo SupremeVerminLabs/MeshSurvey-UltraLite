@@ -274,11 +274,17 @@ fun SettingsDialog(model: UiModel, onClose: () -> Unit) {
                 SessionList(model)
                 var contrib by remember { mutableStateOf(false) }
                 TextButton(onClick = { contrib = !contrib }) { Text(if (contrib) "Hide community status" else "Community upload status…") }
-                if (contrib) SessionContributions(model, model.station.store.sessions().take(30))
+                if (contrib) { SessionContributions(model, model.station.store.sessions().take(30)); DeletedSessionUploads(model) }
                 if (!confirmDelete) TextButton(onClick = { confirmDelete = true }) { Text("Delete all logged data…", color = Pal.bad) }
                 else Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Delete everything except registered devices?", modifier = Modifier.weight(1f), fontSize = 12.sp)
-                    TextButton(onClick = { engine.store.clearAll(); confirmDelete = false; msg = "All logged data deleted" }) { Text("Delete", color = Pal.bad) }
+                    // in MeshSurvey's shared folder this is MeshSurvey's database too: say so before anything is deleted
+                    val shared = platform.dataFolderChoice()?.sharedNow == true
+                    Text((if (shared) "This is MeshSurvey's shared data folder: MeshSurvey's log is deleted too. " else "") +
+                        "Delete all receptions, tracks, tests, heard nodes and predictions? Settings, devices and the records needed " +
+                        "to withdraw an upload are kept.", modifier = Modifier.weight(1f), fontSize = 12.sp, color = if (shared) Pal.warn else Color.Unspecified)
+                    TextButton(onClick = { confirmDelete = false
+                        msg = if (engine.store.clearAll()) "All logged data deleted"
+                            else "Not deleted: a session or an A/B test is still recording. Disconnect the radios first." }) { Text("Delete", color = Pal.bad) }
                     TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
                 }
                 }
