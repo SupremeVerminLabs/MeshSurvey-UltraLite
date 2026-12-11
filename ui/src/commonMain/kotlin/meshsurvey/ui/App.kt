@@ -79,6 +79,11 @@ class UiModel(val station: Station, val platform: PlatformServices, scope: Corou
     var mapHold by mutableStateOf(false)
     /** The Settings dialog is open. Opened from the top bar (every tab but the map), the map's own button, or Setup. */
     var settingsOpen by mutableStateOf(false)
+    /**
+     * Map heading up: Follow, with the map turned so the way you are going is at the top (direction of travel while moving,
+     * the phone's compass while standing still). Turning Follow off turns this off and puts north back at the top.
+     */
+    var mapHeadingUp by mutableStateOf(false)
     /** Lets a screen switch tabs (e.g. the map's status pill opens Setup). */
     var tabRequest by mutableStateOf<Tab?>(null)
     /** Set by the test wizard: open the map's prediction import. */
@@ -141,9 +146,12 @@ class UiModel(val station: Station, val platform: PlatformServices, scope: Corou
         offlineMode = on; contributions.offline = on
         tiles.offlineOnly = on; tiles.clearMemory()
     }
+    /** Streets or satellite: remembered between launches. */
+    fun useBaseMap(b: BaseMap) { tiles.use(b); station.store.setMeta("base_map", b.name) }
     init {
         offlineMode = contributions.offline
         tiles.offlineOnly = offlineMode
+        station.store.getMeta("base_map")?.let { n -> BaseMap.entries.firstOrNull { it.name == n } }?.let { tiles.use(it) }
         // Fresh installs open the map with community coverage shown (view only; nothing is uploaded). Saved Off, Custom and legacy-sheet
         // choices keep the layer off until the user turns it on, so an upgrade never starts contacting a server the user chose earlier.
         val cs = contributions.settings

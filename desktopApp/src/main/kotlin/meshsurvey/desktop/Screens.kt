@@ -44,6 +44,8 @@ object Screens {
     private data class Shot(val name: String, val wDp: Int, val hDp: Int, val density: Float, val tab: Tab, val theme: ThemeMode,
                             val startOpen: Boolean = false, val prediction: Boolean = false, val heard: Boolean = false, val settings: Boolean = false,
                             val fold: String? = null, val fontScale: Float = 1f,
+                            /** Heading-up map turned to this many degrees (satellite background, Follow on). */
+                            val headingUp: Double? = null,
                             /** Phone-sized renders use the Android layout family; desktop and narrow-window renders keep the desktop one. */
                             val android: Boolean = name.startsWith("phone") || name.startsWith("p360") || name.startsWith("land"))
 
@@ -100,6 +102,8 @@ object Screens {
             Shot("phone-map-light", 412, 892, 2f, Tab.MAP, ThemeMode.LIGHT),
             Shot("phone-map-font130-dark", 412, 892, 2f, Tab.MAP, ThemeMode.DARK, fontScale = 1.3f),
             Shot("land-map-dark", 780, 360, 2f, Tab.MAP, ThemeMode.DARK),
+            Shot("p360-map-heading-dark", 360, 780, 2f, Tab.MAP, ThemeMode.DARK, headingUp = 35.0),
+            Shot("desktop-map-heading-light", 1280, 800, 1f, Tab.MAP, ThemeMode.LIGHT, headingUp = 35.0),
         )
         val dual = dualStation(tmp)
         // the video chart the Dual tab exports, drawn from the same scripted run
@@ -127,6 +131,7 @@ object Screens {
                         m.mapFilter = MapFilter(predictionId = if (s.prediction) pid else null, showHeard = s.heard, cellM = 250)
                         m.map.centerOn(world.centerLat, world.centerLon, 13.0)
                         m.centeredOnce = true
+                        s.headingUp?.let { b -> m.tiles.use(meshsurvey.ui.BaseMap.SATELLITE); m.mapFollow = true; m.mapHeadingUp = true; m.map.bearing = b }
                     }
                 }
                 repeat(10) { scene.render(System.nanoTime()); Thread.sleep(400) }   // history reads and names places in the background
