@@ -3,6 +3,32 @@
 Verification status keys: **Implemented** · **Compiled** (by a real compiler; says where) · **Simulator tested** ·
 **Integration tested** · **Hardware tested** (physical radio; says which) · **Unverified**.
 
+## Unreleased: Android screens brought up to MeshSurvey (GUI polish, branch android-gui-polish)
+
+* **Phone navigation, as in MeshSurvey:** the bottom bar is Map, Live (the Monitor screen), History, Radios and Tools. Tools opens Pings and
+  Compare radios, and Back from either returns to the tab you came from. Windows keeps its tab row (Setup, Map, Monitor,
+  History, Pings, and Dual while two radios are connected).
+* **Monitor on a phone:** each packet is a two-line row (name, RSSI and SNR; then type, time, hops and hardware) with a larger
+  touch area. Tapping a row opens its packet details in a sheet (Done or Back closes it). Packets, Events and Status are chips;
+  in a short landscape window the status card folds behind the Status chip.
+* **Radios / Setup:** the old step 3 ("Just listen" and a sentence about tests to a registered radio) is gone, because logging
+  starts as soon as a radio connects and Ultra Lite has no such tests. An **Open the map** button appears once a radio is
+  ready. On a phone the screen has a "Radios" header with Settings, larger rows and the same short GPS state as the map.
+* **Connect dialog:** radios are grouped into "Ready to connect" (found in this search), "Connected" and "Other options", as in
+  MeshSurvey. A paired Bluetooth radio that was not seen in the search says so.
+* **Settings on a phone** is a full-screen page with group headings (General, Radios and position, Logging, Map and sharing,
+  Data and app), taller rows and a Done button; on Windows it is a wider, taller dialog. Export and import report a file too
+  big for the phone's memory instead of closing the app. Ultra Lite's shared-data-folder option is unchanged.
+* **History:** a Sessions button lists all sessions, each deletable after a confirmation.
+* **Compare radios:** with fewer than two radios it says how many are connected and offers a button that opens the connect
+  dialog. On a phone the pair and its checks come first. Still counts only: no winner is named.
+* **Wording:** the TX chip says "TX off" when sending is switched off in MeshSurvey's Lab tab (shared data folder) instead of
+  "· exp", and the map says why. Texts no longer mention controlled tests to registered radios, MeshCore companion settings
+  or "Setup → Radio" where the phone calls it Radios.
+* Larger touch targets on phones (48 dp): top bar radio chips, Settings, STOP, Disconnect, position sources, menu items.
+* No data changes: the database version is unchanged and still matches MeshSurvey.
+  **Implemented; compiled and the core tests run by CI; screens rendered by CI (simulated data); not tried on a phone.**
+
 ## Unreleased: community privacy and delete fixes from MeshSurvey (audit, branch audit-fixes)
 
 * **Community uploads:** brought over MeshSurvey's privacy fixes. Every radio that ever recorded a session here, and every

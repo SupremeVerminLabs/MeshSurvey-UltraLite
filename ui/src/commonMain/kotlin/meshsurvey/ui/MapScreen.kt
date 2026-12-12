@@ -1122,7 +1122,7 @@ fun MapModeBar(model: UiModel, modifier: Modifier = Modifier) {
     LaunchedEffect(st.message) { if (st.message != null) msg = st.message }
     fun ready(): String? = when {
         rxOnly -> "RX-only is on: tap the RX-only chip to allow sending"
-        !expTx -> "Experimental transmit features are turned off"
+        !expTx -> "Sending is turned off in MeshSurvey's Lab tab (this app shares its data folder)"
         st.channelSlot == null -> { model.tabRequest = Tab.PINGS; "Add the private \"meshsurvey\" channel first (Pings)" }
         else -> null
     }
