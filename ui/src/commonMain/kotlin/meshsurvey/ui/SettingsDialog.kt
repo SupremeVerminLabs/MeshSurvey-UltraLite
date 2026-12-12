@@ -134,13 +134,13 @@ fun SettingsDialog(model: UiModel, onClose: () -> Unit) {
                 Fold("Equipment profile", engine.profiles.collectAsState().value.firstOrNull { it.id == engine.activeProfileId.collectAsState().value }?.name ?: "none", open, { open = it }) {
                 EquipmentSection(model)
                 }
-                Fold("Transmissions (RX-only)", (if (model.station.shared.rxOnly.collectAsState().value) "RX-only" else "tests allowed") + " · ${engine.appTx.collectAsState().value.count} sent", open, { open = it }) {
+                Fold("Transmissions (RX-only)", (if (model.station.shared.rxOnly.collectAsState().value) "RX-only" else "pings and traceroutes allowed") + " · ${engine.appTx.collectAsState().value.count} sent", open, { open = it }) {
                 val rxOnly by model.station.shared.rxOnly.collectAsState()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("RX-only mode", modifier = Modifier.weight(1f))
                     Switch(rxOnly, { model.station.setRxOnly(it) })
                 }
-                Text("On: this app sends nothing on any connected radio (no tests, no temporary preset changes), and sends still waiting " +
+                Text("On: this app sends nothing on any connected radio (no pings or traceroutes, no temporary preset changes), and sends still waiting " +
                     "in the app are dropped. A packet the radio already accepted may still be transmitted by its firmware. " +
                     "Restoring a radio's original settings stays possible. Radios still transmit by themselves as configured " +
                     "(node info, telemetry, position, relaying others' packets): that is firmware behaviour, not this app.", fontSize = 11.sp, color = Pal.muted)

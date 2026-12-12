@@ -443,20 +443,21 @@ private fun TopBar(model: UiModel, onSettings: (() -> Unit)?) {
                 fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.align(Alignment.CenterVertically))
             val receivers = activeReceivers(model)
             val pm1 by engine.radioMetrics.collectAsState()
-            if (receivers.size <= 1) Chip(radioLabel(radio.state) + (if (radio.info.protocol == MeshProtocol.MESHCORE) " · MeshCore" else ""), radioColor(radio.state), pm1)
+            if (receivers.size <= 1) Chip(radioLabel(radio.state) + (if (radio.info.protocol == MeshProtocol.MESHCORE) " · MeshCore" else ""), radioColor(radio.state), pm1, Modifier.align(Alignment.CenterVertically))
             else receivers.forEach { e -> androidx.compose.runtime.key(e) {
                 val st by e.radioStatus.collectAsState()
                 val pm by e.radioMetrics.collectAsState()
                 // one chip per radio; ▸ marks the one shown in the screens below; tap to switch. On phones the tap area is
                 // 48 dp tall (the chip itself stays small), so a thumb doesn't hit the chip next to it.
-                Row(Modifier.then(if (compact) Modifier.minimumInteractiveComponentSize() else Modifier).background(radioColor(st.state), RoundedCornerShape(10.dp)).clickable { model.engine = e }
+                Row(Modifier.align(Alignment.CenterVertically).then(if (compact) Modifier.minimumInteractiveComponentSize() else Modifier).background(radioColor(st.state), RoundedCornerShape(10.dp)).clickable { model.engine = e }
                     .padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text((if (e === engine) "▸ " else "") + "${e.radioLabel()} · ${radioLabel(st.state)}", color = Color.White, fontSize = 12.sp, maxLines = 1)
                     BatteryBadge(pm, Color.White)
                 }
             } }
-            Chip(gpsLabel(fix, engine, model), if (fix != null) ChipColors.good else ChipColors.idle)
-            if (simulated) Chip("SIMULATED", ChipColors.alarm)
+            // centred in the line: the tap-sized chips below are 48 dp tall on phones, the plain chips are not
+            Chip(gpsLabel(fix, engine, model), if (fix != null) ChipColors.good else ChipColors.idle, modifier = Modifier.align(Alignment.CenterVertically))
+            if (simulated) Chip("SIMULATED", ChipColors.alarm, modifier = Modifier.align(Alignment.CenterVertically))
             val rxOnly by model.station.shared.rxOnly.collectAsState()
             // Always visible: whether this app may transmit. Tap to change (with an explanation in Settings).
             val expTx by model.station.shared.experimentalTx.collectAsState()
@@ -465,7 +466,7 @@ private fun TopBar(model: UiModel, onSettings: (() -> Unit)?) {
             // MeshSurvey's Lab tab (a shared data folder), the chip says so instead of a cryptic "exp" suffix.
             Text(if (rxOnly) "RX-only" else if (!expTx) "TX off" else if (compact) "TX on" else "TX allowed", color = Color.White,
                 fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                modifier = Modifier.then(if (compact) Modifier.minimumInteractiveComponentSize() else Modifier).background(if (rxOnly || !expTx) ChipColors.good else ChipColors.busy, RoundedCornerShape(10.dp))
+                modifier = Modifier.align(Alignment.CenterVertically).then(if (compact) Modifier.minimumInteractiveComponentSize() else Modifier).background(if (rxOnly || !expTx) ChipColors.good else ChipColors.busy, RoundedCornerShape(10.dp))
                     .clickable { if (rxOnly) confirmTx = true else model.station.setRxOnly(true) }.padding(horizontal = 8.dp, vertical = 2.dp))
             if (confirmTx) androidx.compose.material3.AlertDialog(onDismissRequest = { confirmTx = false },
                 title = { Text("Allow transmissions?") },
@@ -474,7 +475,7 @@ private fun TopBar(model: UiModel, onSettings: (() -> Unit)?) {
                 confirmButton = { TextButton(onClick = { model.station.setRxOnly(false); confirmTx = false }) { Text("Allow") } },
                 dismissButton = { TextButton(onClick = { confirmTx = false }) { Text("Keep RX-only") } })
             val tx by engine.appTx.collectAsState()
-            if (tx.count > 0) Chip("App sent ${tx.count}", ChipColors.busy)
+            if (tx.count > 0) Chip("App sent ${tx.count}", ChipColors.busy, modifier = Modifier.align(Alignment.CenterVertically))
         }
         // compact, so the bar is only as tall as its chips
         // A real button, not plain text: easy to spot and at least 48 dp to tap on phones
@@ -503,9 +504,9 @@ fun TopStop(model: UiModel, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun Chip(text: String, color: Color, battery: meshsurvey.core.radio.RadioMetrics? = null) {
+fun Chip(text: String, color: Color, battery: meshsurvey.core.radio.RadioMetrics? = null, modifier: Modifier = Modifier) {
     val c = LocalCompact.current
-    Row(Modifier.background(color, RoundedCornerShape(10.dp)).padding(horizontal = if (c) 6.dp else 8.dp, vertical = 2.dp),
+    Row(modifier.background(color, RoundedCornerShape(10.dp)).padding(horizontal = if (c) 6.dp else 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(text, color = Color.White, fontSize = if (c) 11.sp else 12.sp, maxLines = 1)
         BatteryBadge(battery, Color.White, if (c) 11.sp else 12.sp)
