@@ -45,7 +45,7 @@ class DesktopPlatform(private val home: File, private val engine: SurveyEngine) 
         val list = ArrayList<ConnectionOption>()
         SerialPort.getCommPorts().forEach { p ->
             list += ConnectionOption("serial:${p.systemPortName}", LinkKind.SERIAL, "${p.systemPortName} — ${p.descriptivePortName}",
-                note = "Meshtastic radio over USB.")
+                note = "Meshtastic radio over USB.", foundNow = true)
         }
         if (list.isEmpty()) list += ConnectionOption("serial:none", LinkKind.SERIAL, "No serial ports found", available = false,
             note = "Plug the radio in with a data-capable USB cable; on Linux add yourself to the 'dialout' group.")
@@ -98,7 +98,7 @@ class DesktopPlatform(private val home: File, private val engine: SurveyEngine) 
                         ConnectionOption("ble:${d.address}", LinkKind.BLE, "${d.name} (${d.address}, MeshCore)", available = false,
                             note = "MeshCore radio: not supported in MeshSurvey Ultra Lite (Meshtastic only). Use MeshSurvey for MeshCore.")
                     else ConnectionOption("ble:${d.address}", LinkKind.BLE, "${d.name} (${d.address}, $proto${if (extra.isEmpty()) "" else ", $extra"})",
-                        needsPin = true, note = "Windows Bluetooth (verified with a T-Beam Supreme).")
+                        needsPin = true, foundNow = true, note = "Windows Bluetooth (verified with a T-Beam Supreme).")
                 }
         }
     }

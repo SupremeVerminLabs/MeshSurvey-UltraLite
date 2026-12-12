@@ -86,12 +86,15 @@ class AndroidPlatform(private val app: Context, private val engine: SurveyEngine
             list += ConnectionOption("ble:none", LinkKind.BLE, "Bluetooth is off", available = false)
         } else {
             val found = LinkedHashMap<String, String>()
+            /** Addresses seen in this scan (paired radios that are off or out of range are listed after them). */
+            val seen = HashSet<String>()
             // Android 12+: reading paired devices needs Nearby Devices. Without it this throws, which used to abort the whole
             // search, so USB and TCP radios were not listed either.
             try { bt.bondedDevices?.forEach { found[it.address] = (it.name ?: "?") + " (paired)" } } catch (_: SecurityException) {}
             val scanner = try { bt.bluetoothLeScanner } catch (_: SecurityException) { null }
             val cb = object : ScanCallback() {
                 override fun onScanResult(callbackType: Int, r: ScanResult) {
+                    seen += r.device.address
                     found.putIfAbsent(r.device.address, (r.device.name ?: r.scanRecord?.deviceName ?: "Meshtastic") + " ${r.rssi} dBm")
                 }
             }
@@ -103,12 +106,14 @@ class AndroidPlatform(private val app: Context, private val engine: SurveyEngine
                 list += ConnectionOption("ble:perm", LinkKind.BLE, "Bluetooth permission missing", available = false, note = e.message)
             } finally { try { scanner?.stopScan(cb) } catch (_: Exception) {} }
             found.forEach { (addr, label) -> list += ConnectionOption("ble:$addr", LinkKind.BLE, label,
-                note = "Close the official Meshtastic app first: a node accepts one Bluetooth client at a time.") }
+                note = if (addr in seen) "Close the official Meshtastic app first: a node accepts one Bluetooth client at a time."
+                    else "Paired, but not seen in this search: it may be off, out of range, or connected to another app.",
+                foundNow = addr in seen) }
         }
         val usb = app.getSystemService(Context.USB_SERVICE) as UsbManager
         UsbSerialProber.getDefaultProber().findAllDrivers(usb).forEachIndexed { i, d ->
             list += ConnectionOption("usb:$i", LinkKind.SERIAL, "${d.device.productName ?: "USB serial"} (${d.device.deviceName})",
-                note = if (usb.hasPermission(d.device)) null else "Android will ask for USB permission on connect")
+                note = if (usb.hasPermission(d.device)) null else "Android will ask for USB permission on connect", foundNow = true)
         }
         list += ConnectionOption("tcp", LinkKind.TCP, "Network node (enter host above)", needsHost = true)
         list += ConnectionOption("sim", LinkKind.SIMULATED, "Simulated radio (development only, data marked SIMULATED)")

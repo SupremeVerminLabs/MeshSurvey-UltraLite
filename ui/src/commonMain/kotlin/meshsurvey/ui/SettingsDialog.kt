@@ -6,6 +6,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -67,11 +72,11 @@ fun SettingsDialog(model: UiModel, onClose: () -> Unit) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { platform.retainMbtiles(activeMap) }
     }
 
-    AlertDialog(onDismissRequest = onClose, confirmButton = { TextButton(onClick = onClose) { Text("Done") } },
-        title = { Text("Settings") },
-        text = {
-            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
+    val phone = LocalUiVariant.current == UiVariant.ANDROID
+    // The same groups and handlers on both: a full-screen page on phones, a dialog on desktop (as in MeshSurvey).
+    val body: @Composable () -> Unit = {
                 msg?.let { Text(it, color = Pal.warn, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp)) }
+                GroupHeader("General")
                 Fold("Appearance", model.theme.label, open, { open = it }) {
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ThemeMode.entries.forEach { t -> androidx.compose.material3.FilterChip(model.theme == t, { model.updateTheme(t) }, { Text(t.label) }) }
@@ -85,6 +90,7 @@ fun SettingsDialog(model: UiModel, onClose: () -> Unit) {
                     }
                 }
                 }
+                GroupHeader("Radios and position")
                 Fold("Radios", activeReceivers(model).joinToString { it.radioLabel() }.ifEmpty { "no radio connected" }, open, { open = it }) {
                 ConnectionSection(model)
                 }
@@ -128,13 +134,13 @@ fun SettingsDialog(model: UiModel, onClose: () -> Unit) {
                 Fold("Equipment profile", engine.profiles.collectAsState().value.firstOrNull { it.id == engine.activeProfileId.collectAsState().value }?.name ?: "none", open, { open = it }) {
                 EquipmentSection(model)
                 }
-                Fold("Transmissions (RX-only)", (if (model.station.shared.rxOnly.collectAsState().value) "RX-only" else "tests allowed") + " · ${engine.appTx.collectAsState().value.count} sent", open, { open = it }) {
+                Fold("Transmissions (RX-only)", (if (model.station.shared.rxOnly.collectAsState().value) "RX-only" else "pings and traceroutes allowed") + " · ${engine.appTx.collectAsState().value.count} sent", open, { open = it }) {
                 val rxOnly by model.station.shared.rxOnly.collectAsState()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("RX-only mode", modifier = Modifier.weight(1f))
                     Switch(rxOnly, { model.station.setRxOnly(it) })
                 }
-                Text("On: this app sends nothing on any connected radio (no tests, no temporary preset changes), and sends still waiting " +
+                Text("On: this app sends nothing on any connected radio (no pings or traceroutes, no temporary preset changes), and sends still waiting " +
                     "in the app are dropped. A packet the radio already accepted may still be transmitted by its firmware. " +
                     "Restoring a radio's original settings stays possible. Radios still transmit by themselves as configured " +
                     "(node info, telemetry, position, relaying others' packets): that is firmware behaviour, not this app.", fontSize = 11.sp, color = Pal.muted)
@@ -142,6 +148,7 @@ fun SettingsDialog(model: UiModel, onClose: () -> Unit) {
                 Text("This session: ${tx.count} transmission(s) requested by the app on ${engine.radioLabel()}, " +
                     "estimated ${fmt(tx.estAirtimeMs / 1000, 1)} s airtime (first transmissions only; ACK retries can add up to 2 more each).", fontSize = 12.sp)
                 }
+                GroupHeader("Logging")
                 Fold("Background logging", "screen-off logging, battery", open, { open = it }) {
                 Text("While a radio is connected, logging continues with the screen locked (Android shows a notification). " +
                     "Automated test sessions and DM answers keep going for up to ${meshsurvey.core.abtest.AbTestController.BACKGROUND_GRACE_MS / 60_000} min after the app " +
@@ -162,6 +169,7 @@ fun SettingsDialog(model: UiModel, onClose: () -> Unit) {
                         fontSize = 12.sp)
                 }
                 }
+                GroupHeader("Map and sharing")
                 Fold("Map tiles", if (model.offlineMode) "offline mode" else model.tiles.attribution, open, { open = it }) {
                 OutlinedTextField(model.tiles.urlTemplate, { model.tiles.urlTemplate = it; model.tiles.clearMemory() },
                     label = { Text("Tile URL template ({z}/{x}/{y}); file:// for a local tile folder") }, modifier = Modifier.fillMaxWidth())
@@ -215,6 +223,7 @@ fun SettingsDialog(model: UiModel, onClose: () -> Unit) {
                     else c.destinationLabel + " · upload when you choose" }, open, { open = it }) {
                     CommunitySettings(model)
                 }
+                GroupHeader("Data and app")
                 Fold("Data", "export, import, sessions, delete", open, { open = it }) {
                     platform.dataFolderChoice()?.let { df ->
                         var next by remember { mutableStateOf(df.sharedNextStart) }
@@ -234,6 +243,8 @@ fun SettingsDialog(model: UiModel, onClose: () -> Unit) {
                     scope.launch {
                         val text = try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { build() } }
                             catch (e: Exception) { msg = "Export failed: ${e.message}"; return@launch }
+                            // a full bundle of a big log can exceed a phone's memory: say so instead of closing the app
+                            catch (e: OutOfMemoryError) { msg = "Export failed: the log is too big to export in one file on this device"; return@launch }
                         platform.saveText(name, mime, text) { msg = it?.let { p -> "Saved $p" } ?: "Not saved" }
                     }
                 }
@@ -268,6 +279,7 @@ fun SettingsDialog(model: UiModel, onClose: () -> Unit) {
                             if (r.error == null && !r.duplicateFile) model.bundleImportVersion++
                             r.error ?: if (r.duplicateFile) "Already imported" else "Imported ${r.observations} observations, ${r.track} track points, ${r.testTx} tests, ${r.testRx} test receptions"
                         } catch (e: Exception) { "Import failed: ${e.message}" }
+                        catch (e: OutOfMemoryError) { "Import failed: the file is too big to import on this device (nothing was imported)" }
                     }
                   } } }) { Text("Import JSON bundle…") }
                 importMsg?.let { Text(it, fontSize = 12.sp, color = Pal.warn) }
@@ -284,17 +296,41 @@ fun SettingsDialog(model: UiModel, onClose: () -> Unit) {
                         "to withdraw an upload are kept.", modifier = Modifier.weight(1f), fontSize = 12.sp, color = if (shared) Pal.warn else Color.Unspecified)
                     TextButton(onClick = { confirmDelete = false
                         msg = if (engine.store.clearAll()) "All logged data deleted"
-                            else "Not deleted: a session or an A/B test is still recording. Disconnect the radios first." }) { Text("Delete", color = Pal.bad) }
+                            else "Not deleted: a radio is still logging. Disconnect the radios first." }) { Text("Delete", color = Pal.bad) }
                     TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
                 }
                 }
                 Fold("About", "${engine.appVersion} · schema v${engine.store.schemaVersion()}", open, { open = it }) {
                 Text("MeshSurvey Ultra Lite ${engine.appVersion} on ${platform.platformName} · device id ${engine.deviceId} · database schema v${engine.store.schemaVersion()}", fontSize = 12.sp)
-                Text("Passive by default: this app only transmits when you start a controlled test to a device you registered. " +
+                Text("Passive by default: this app transmits only when you send a ping or traceroute (Map → Ping or Active, or the Pings screen). " +
                     "Map colours show measurements only; nothing is interpolated.", fontSize = 12.sp, color = Pal.muted)
                 }
+    }
+    if (phone) androidx.compose.ui.window.Dialog(onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                Row(Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Settings", style = androidx.compose.material3.MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onClose, modifier = Modifier.heightIn(min = Dimens.touch)) { Text("Done") }
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Dimens.gutter, vertical = 4.dp)) { body() }
             }
-        })
+        }
+    }
+    // Desktop: wider than the default alert width (rows such as the tile URL and manual position wrapped badly) and taller.
+    else AlertDialog(onDismissRequest = onClose, confirmButton = { TextButton(onClick = onClose) { Text("Done") } },
+        modifier = Modifier.widthIn(min = 520.dp, max = 680.dp),
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        title = { Text("Settings") },
+        text = { Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState())) { body() } })
+}
+
+/** A short heading above a group of settings rows. */
+@Composable
+private fun GroupHeader(title: String) {
+    Text(title.uppercase(), style = androidx.compose.material3.MaterialTheme.typography.labelMedium, color = Pal.muted,
+        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
 }
 
 /** One settings group: a header line with the current state; tapping opens it (one group open at a time). */
@@ -302,10 +338,13 @@ fun SettingsDialog(model: UiModel, onClose: () -> Unit) {
 private fun Fold(title: String, summary: String, open: String?, setOpen: (String?) -> Unit, content: @Composable () -> Unit) {
     val isOpen = open == title
     HorizontalDivider(color = Pal.divider)
-    Row(Modifier.fillMaxWidth().clickable { setOpen(if (isOpen) null else title) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val phone = LocalUiVariant.current == UiVariant.ANDROID
+    Row(Modifier.fillMaxWidth().heightIn(min = if (phone) 56.dp else 0.dp).clickable { setOpen(if (isOpen) null else title) }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Bold)
-            if (!isOpen) Text(summary, fontSize = 12.sp, color = Pal.muted, maxLines = 1)
+            Text(title, fontWeight = FontWeight.Bold, fontSize = if (phone) 16.sp else androidx.compose.ui.unit.TextUnit.Unspecified)
+            if (!isOpen) Text(summary, fontSize = if (phone) 14.sp else 12.sp, color = Pal.muted, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
         Text(if (isOpen) "▾" else "▸", color = Pal.muted)
     }
@@ -320,13 +359,18 @@ const val SIM_GPS_ID = "sim"
 /** Recent survey sessions of the shown radio's database, each deletable on its own (with confirmation). */
 @Composable
 private fun SessionList(model: UiModel) {
-    val store = model.engine.store
     var open by remember { mutableStateOf(false) }
+    TextButton(onClick = { open = !open }) { Text(if (open) "Hide sessions" else "Sessions…") }
+    if (open) SessionRows(model, limit = 30)
+}
+
+/** Sessions, newest first, each with a confirm-to-delete (a running session cannot be deleted). Used by Settings and History. */
+@Composable
+internal fun SessionRows(model: UiModel, limit: Int, onDeleted: () -> Unit = {}) {
+    val store = model.engine.store
     var version by remember { mutableStateOf(0) }
     var confirm by remember { mutableStateOf<String?>(null) }
-    TextButton(onClick = { open = !open }) { Text(if (open) "Hide sessions" else "Sessions…") }
-    if (!open) return
-    val sessions = remember(version) { store.sessions().take(30) }
+    val sessions = remember(version) { store.sessions().take(limit) }
     val counts = remember(version) { store.observationCountsBySession() }
     if (sessions.isEmpty()) Text("No sessions yet.", fontSize = 12.sp, color = Pal.muted)
     sessions.forEach { s ->
@@ -339,7 +383,7 @@ private fun SessionList(model: UiModel) {
             }
             if (s.status == meshsurvey.core.model.SessionStatus.ACTIVE && s.originDevice == null) Text("logging", fontSize = 11.sp, color = Pal.ok)
             else if (confirm == s.id) {
-                TextButton(onClick = { store.deleteSession(s.id); confirm = null; version++ }) { Text("Delete", color = Pal.bad) }
+                TextButton(onClick = { store.deleteSession(s.id); confirm = null; version++; onDeleted() }) { Text("Delete", color = Pal.bad) }
                 TextButton(onClick = { confirm = null }) { Text("Keep") }
             } else TextButton(onClick = { confirm = s.id }) { Text("Delete…", color = Pal.bad) }
         }

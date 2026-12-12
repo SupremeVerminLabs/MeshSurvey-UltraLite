@@ -47,7 +47,7 @@ object Screens {
                             /** Heading-up map turned to this many degrees (satellite background, Follow on). */
                             val headingUp: Double? = null,
                             /** Phone-sized renders use the Android layout family; desktop and narrow-window renders keep the desktop one. */
-                            val android: Boolean = name.startsWith("phone") || name.startsWith("p360") || name.startsWith("land"))
+                            val android: Boolean = name.startsWith("phone") || name.startsWith("p360") || name.startsWith("p412") || name.startsWith("land"))
 
     fun run(out: File): Int {
         out.mkdirs()
@@ -102,6 +102,17 @@ object Screens {
             Shot("phone-map-light", 412, 892, 2f, Tab.MAP, ThemeMode.LIGHT),
             Shot("phone-map-font130-dark", 412, 892, 2f, Tab.MAP, ThemeMode.DARK, fontScale = 1.3f),
             Shot("land-map-dark", 780, 360, 2f, Tab.MAP, ThemeMode.DARK),
+            // Android polish (ported from MeshSurvey): 360 dp, 412 dp light, short landscape and enlarged system text (1.3x)
+            Shot("p360-monitor-dark", 360, 780, 2f, Tab.MONITOR, ThemeMode.DARK),
+            Shot("p360-setup-dark", 360, 780, 2f, Tab.SETUP, ThemeMode.DARK),
+            Shot("p360-dual-dark", 360, 780, 2f, Tab.DUAL, ThemeMode.DARK),
+            Shot("p360-history-dark", 360, 780, 2f, Tab.HISTORY, ThemeMode.DARK),
+            Shot("p360-pings-dark", 360, 780, 2f, Tab.PINGS, ThemeMode.DARK),
+            Shot("p360-settings-dark", 360, 780, 2f, Tab.MAP, ThemeMode.DARK, settings = true),
+            Shot("p412-setup-light", 412, 892, 2f, Tab.SETUP, ThemeMode.LIGHT),
+            Shot("p412-monitor-font130-dark", 412, 892, 2f, Tab.MONITOR, ThemeMode.DARK, fontScale = 1.3f),
+            Shot("p412-setup-font130-dark", 412, 892, 2f, Tab.SETUP, ThemeMode.DARK, fontScale = 1.3f),
+            Shot("land-monitor-dark", 780, 360, 2f, Tab.MONITOR, ThemeMode.DARK),
             Shot("p360-map-heading-dark", 360, 780, 2f, Tab.MAP, ThemeMode.DARK, headingUp = 35.0),
             Shot("desktop-map-heading-light", 1280, 800, 1f, Tab.MAP, ThemeMode.LIGHT, headingUp = 35.0),
         )

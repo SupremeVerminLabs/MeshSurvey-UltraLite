@@ -46,7 +46,9 @@ Build yourself:
 ./gradlew :androidApp:assembleDebug  # Android APK
 ./gradlew :core:desktopTest          # core tests
 ```
-First use: **Setup** tab → connect a radio → choose a position source → *Just listen*.
+First use: **Radios** tab on a phone (**Setup** on Windows) → connect a radio → choose a position source. Logging starts as
+soon as the radio connects and never transmits; **Open the map** takes you to it. On a phone the bottom bar is Map, Live (the Monitor screen),
+History, Radios and Tools (Pings, Compare radios).
 
 Most documents under `docs/` are inherited from MeshSurvey; their parts about A/B tests, the Lab tab and MeshCore do not apply here.
 

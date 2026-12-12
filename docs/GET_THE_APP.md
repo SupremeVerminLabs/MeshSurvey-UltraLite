@@ -50,10 +50,9 @@ A release exists once a maintainer pushes a version tag (see "Publishing a relea
 1. **Connect radio**: pick Bluetooth / USB / network from the list.
 2. **GPS**: Android uses the phone's GPS automatically. On Windows, choose a USB GPS or a fixed
    position under Settings, or log without positions.
-3. **Choose**:
-   * **Just listen**: passive logging and the map. Never transmits.
-   * **Receive tests (B)**: press Start and read out the 6-digit code to the person testing.
-   * **Send tests (A)**: enter B's node ID and code, then **Send one test** or **Start session**.
+3. That's it: listening starts as soon as the radio connects and never transmits. **Open the map** (or the Map tab) to see
+   it. On a phone this is all on the **Radios** tab; on Windows it is the **Setup** tab. Pings and traceroutes (the only things
+   Ultra Lite sends) are on the map's Ping / Active buttons and under **Tools → Pings** on a phone.
 
 ## Publishing a release (maintainers)
 ```bash
