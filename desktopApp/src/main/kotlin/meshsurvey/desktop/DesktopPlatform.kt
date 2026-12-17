@@ -63,9 +63,7 @@ class DesktopPlatform(private val home: File, private val engine: SurveyEngine) 
     override fun openLink(option: ConnectionOption, host: String?): RadioLink = when (option.kind) {
         LinkKind.SERIAL -> SerialLink(option.id.removePrefix("serial:"))
         LinkKind.TCP -> {
-            val h = host?.trim().orEmpty().ifEmpty { throw IllegalArgumentException("Enter the node's host name or IP") }
-            val (hn, port) = h.split(":").let { it[0] to (it.getOrNull(1)?.toIntOrNull() ?: 4403) }
-            TcpLink(hn, port, post = post)
+            TcpLink.forAddress(host.orEmpty(), post)
         }
         LinkKind.BLE -> {
             val cmd = WindowsBle.command() ?: throw IllegalArgumentException(WindowsBle.unavailableReason())
@@ -98,7 +96,8 @@ class DesktopPlatform(private val home: File, private val engine: SurveyEngine) 
                         ConnectionOption("ble:${d.address}", LinkKind.BLE, "${d.name} (${d.address}, MeshCore)", available = false,
                             note = "MeshCore radio: not supported in MeshSurvey Ultra Lite (Meshtastic only). Use MeshSurvey for MeshCore.")
                     else ConnectionOption("ble:${d.address}", LinkKind.BLE, "${d.name} (${d.address}, $proto${if (extra.isEmpty()) "" else ", $extra"})",
-                        needsPin = true, foundNow = true, note = "Windows Bluetooth (verified with a T-Beam Supreme).")
+                        // A paired radio that did not advertise in this search (no signal reading) is usually off or out of range.
+                        needsPin = true, foundNow = d.rssi != null, note = "Windows Bluetooth (verified with a T-Beam Supreme).")
                 }
         }
     }
