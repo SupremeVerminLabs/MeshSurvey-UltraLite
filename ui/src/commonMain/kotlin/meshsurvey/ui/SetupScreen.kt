@@ -66,6 +66,7 @@ fun SetupScreen(model: UiModel, onSettings: () -> Unit, onChoose: (Tab, TestRole
                             fontSize = if (phone) 16.sp else 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(listOfNotNull(st.info.preset, st.info.linkKind?.label, st.detail.takeIf { st.state != RadioState.READY })
                             .joinToString(" · "), fontSize = if (phone) 14.sp else 12.sp, color = Pal.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        ConnectProgressView(st.progress, Modifier.padding(top = 2.dp), compact = true)
                     }
                     TextButton(onClick = { model.engine = e; model.disconnectSelected() }, modifier = Modifier.heightIn(min = if (phone) Dimens.touch else 0.dp)) { Text("Disconnect") }
                 }
