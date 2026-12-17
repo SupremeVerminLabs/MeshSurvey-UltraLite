@@ -121,7 +121,9 @@ class UiModel(val station: Station, val platform: PlatformServices, scope: Corou
     val dualRuns = androidx.compose.runtime.mutableStateMapOf<String, DualRun>()
     var dualChecklistOpen by mutableStateOf(true)
     /** A radio asking for its Bluetooth PIN during pairing (Windows). */
-    var pinRequest by mutableStateOf<PinRequest?>(null)
+    val pinRequests = androidx.compose.runtime.mutableStateListOf<PinRequest>()
+    /** The PIN request shown now (several can wait when radios connect together). */
+    val pinRequest: PinRequest? get() = pinRequests.firstOrNull()
     /** Settings group to show open when the Settings dialog opens (screen renders). */
     var settingsFold: String? = null
     /** Lab experiment runs (A / B segments) of this app session. */
@@ -259,8 +261,8 @@ fun MeshSurveyApp(station: Station, platform: PlatformServices, runTickLoop: Boo
     androidx.compose.runtime.DisposableEffect(platform) {
         platform.setPinPrompt { radio, answer ->
             val req = PinRequest(radio, answer)
-            model.pinRequest = req
-            val close: () -> Unit = { if (model.pinRequest === req) model.pinRequest = null }
+            model.pinRequests.add(req)
+            val close: () -> Unit = { model.pinRequests.removeAll { it === req } }
             close
         }
         onDispose { platform.setPinPrompt(null) }
@@ -353,7 +355,7 @@ fun MeshSurveyApp(station: Station, platform: PlatformServices, runTickLoop: Boo
                 else DesktopNavBar(model, tab) { openTab(it) }
             }
             if (model.settingsOpen) SettingsDialog(model) { model.settingsOpen = false }
-            model.pinRequest?.let { req -> PinDialog(req) { model.pinRequest = null } }
+            model.pinRequest?.let { req -> PinDialog(req) { model.pinRequests.removeAll { it === req } } }
             model.promptSession?.let { id -> ContributionDialog(model, id, afterSession = true) { model.promptSession = null } }
            }
           }
