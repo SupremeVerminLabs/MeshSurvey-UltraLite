@@ -5,7 +5,7 @@ log what your Meshtastic radio hears while you move, see it on a map with offlin
 imported propagation predictions, and share it with the community map. The A/B testing, Lab tools and MeshCore support of
 MeshSurvey are left out.
 
-For **stock Meshtastic radios**, on Windows and Android. Open source (MIT). An AI-assisted hobby prototype with early hardware
+For **stock Meshtastic radios**, on Windows and Android. Free and source-available: use, change and share it, but not sell it (see [License](#license)). An AI-assisted hobby prototype with early hardware
 evidence; no calibrated accuracy is claimed.
 
 > "Meshtastic" is a trademark of Meshtastic LLC; this project is not affiliated with it.
@@ -76,8 +76,21 @@ you confirm) and a user-approved temporary test preset, which is restored byte-f
 | [Limitations](docs/LIMITATIONS.md) | Known limits |
 
 ## Credits
-Derived from MeshSurvey-MT (MIT, MeshSurvey contributors). Map tiles © OpenStreetMap contributors. Offline place names: GeoNames (CC BY 4.0). Prediction import: Meshtastic Site Planner
+Derived from MeshSurvey-MT (Supreme Vermin Labs and the MeshSurvey contributors). Map tiles © OpenStreetMap contributors. Offline place names: GeoNames (CC BY 4.0). Prediction import: Meshtastic Site Planner
 GeoJSON. Inspired by MeshMapper for MeshCore.
 
 ## License
-MIT. See [LICENSE](LICENSE).
+MeshSurvey Ultra Lite is under the **Supreme Vermin Labs Community License 1.0** ([LICENSE](LICENSE)). In short:
+
+* Free to download and use, at home or at work, with no time limit.
+* The source code is open to read, learn from, change and reuse.
+* You may share it and your changed versions free of charge, keeping the licence and credit to Supreme Vermin Labs with a
+  link back here. Changed versions need their own name and icon.
+* Selling the app or a changed version (including paid downloads, subscriptions, paid features or ads) needs written
+  permission from Supreme Vermin Labs. Charging for your own work with it, such as installing radios or surveying, is fine.
+* The MeshSurvey Ultra Lite name, logo and artwork are reserved to Supreme Vermin Labs.
+* Parts made by others keep their own licences; [NOTICE](NOTICE) lists them.
+
+This is a source-available licence, not an OSI-approved open source licence. Versions released before this change,
+including v0.1.0, were published under the MIT licence and stay MIT for anyone who got them. To ask about commercial use,
+open an issue here. Contributions to this repository are accepted on the terms in section 6 of the licence.
